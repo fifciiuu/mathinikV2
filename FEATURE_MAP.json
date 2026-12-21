@@ -72,9 +72,15 @@
     },
     "math": {
       "entry": "src/core/math/math_engine.ts",
-      "modules": ["src/core/math/math_engine.ts", "src/core/math/sanitizer.ts", "src/core/math/evaluator.ts"],
+      "modules": [
+        "src/core/rng.ts",
+        "src/core/types.ts",
+        "src/core/math/math_engine.ts",
+        "src/core/math/sanitizer.ts",
+        "src/core/math/evaluator.ts"
+      ],
       "tests": "tests/math.test.ts",
-      "status": "planned_pass_1a"
+      "status": "implemented_pass_1a"
     },
     "timing": {
       "entry": "src/core/timing/master_clock.ts",
