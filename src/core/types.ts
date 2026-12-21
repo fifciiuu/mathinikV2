@@ -148,3 +148,6 @@ export interface EvalResult {
   readonly heresyGuardBonus: number;
   readonly sanitized: SanitizeResult;
 }
+
+export * from './combat/combat_types.ts';
+

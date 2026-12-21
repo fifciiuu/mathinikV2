@@ -1,0 +1,26 @@
+stateDiagram-v2
+  [*] --> INTRO
+  INTRO --> CORRIDOR : intro_complete
+  CORRIDOR --> NAMEPLATE : corridor_arrived
+  NAMEPLATE --> ENEMY_INTRO : play_enemy_intro
+  NAMEPLATE --> TURN_STEP : skip_seen_intro
+  ENEMY_INTRO --> TURN_STEP : enemy_intro_complete
+  TURN_STEP --> DOT_TICK : actor_ready
+  DOT_TICK --> WEAPON_SWAP : hero_turn_alive
+  DOT_TICK --> ACTION_CINEMATIC : pursuer_turn_alive
+  DOT_TICK --> TURN_STEP : cc_or_stagger_skip
+  DOT_TICK --> DEATH_COLLAPSE : lethal_dot_abort
+  WEAPON_SWAP --> PLAYER_TURN : stance_locked
+  PLAYER_TURN --> VERDICT_HOLD : solve_or_timeout
+  PLAYER_TURN --> VERDICT_HOLD : skip_verb_used
+  VERDICT_HOLD --> ACTION_CINEMATIC : verdict_hold_done
+  ACTION_CINEMATIC --> TURN_STEP : both_alive
+  ACTION_CINEMATIC --> DEATH_COLLAPSE : lethal_impact
+  DEATH_COLLAPSE --> REWARD_MODAL : wave_cleared
+  DEATH_COLLAPSE --> OUTRO : hero_fallen_or_escaped
+  REWARD_MODAL --> CORRIDOR : next_wave_corridor
+  REWARD_MODAL --> STAIRS : stage_stairs_transition
+  REWARD_MODAL --> OUTRO : escape_chosen
+  STAIRS --> CORRIDOR : stairs_descended_or_ascended
+  STAIRS --> OUTRO : final_escape_stairs
+  OUTRO --> [*]
