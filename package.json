@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:guardrails": "node scripts/check-guardrails.mjs",
+    "check": "npx tsc --noEmit && node scripts/check-guardrails.mjs && npx vitest run"
   },
   "devDependencies": {
     "@vitejs/devtools": "^0.9.2",
     "@vitejs/devtools-rolldown": "^0.9.2",
     "@vitejs/devtools-vite": "^0.9.2",
+    "fast-check": "^5.0.1",
     "playwright": "^1.66.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",

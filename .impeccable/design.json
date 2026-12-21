@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T09:26:00.000Z",
+  "title": "Design System: Mathinik v2",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-void": {
+        "role": "neutral",
+        "displayName": "Obsidian Void",
+        "canonical": "#0b0a10",
+        "tonalRamp": ["#050408", "#0b0a10", "#16141f", "#242131", "#3a354d", "#5c5575", "#9b93a8", "#e9e2d0"]
+      },
+      "ink-contour": {
+        "role": "neutral",
+        "displayName": "Ink Contour",
+        "canonical": "#08070d",
+        "tonalRamp": ["#040307", "#08070d", "#13111c", "#211d2e", "#363047", "#57506e", "#8e889c", "#d8d2e0"]
+      },
+      "catacomb-slate": {
+        "role": "neutral",
+        "displayName": "Catacomb Slate",
+        "canonical": "#16141f",
+        "tonalRamp": ["#0a090f", "#16141f", "#221f2e", "#332e44", "#4b4561", "#6f6887", "#a59eb8", "#e6e1ef"]
+      },
+      "iron-bevel": {
+        "role": "neutral",
+        "displayName": "Iron Bevel",
+        "canonical": "#282436",
+        "tonalRamp": ["#110f17", "#1d1a27", "#282436", "#3b364f", "#544e6e", "#797294", "#ada7c2", "#e9e6f2"]
+      },
+      "steel-highlight": {
+        "role": "neutral",
+        "displayName": "Steel Highlight",
+        "canonical": "#47405c",
+        "tonalRamp": ["#17141f", "#262233", "#363147", "#47405c", "#645c7d", "#8981a3", "#b9b3cc", "#ece9f5"]
+      },
+      "parchment-ivory": {
+        "role": "neutral",
+        "displayName": "Parchment Ivory",
+        "canonical": "#e9e2d0",
+        "tonalRamp": ["#26231d", "#453f34", "#696050", "#8f8470", "#b3a792", "#cfc5b0", "#e9e2d0", "#f7f4ec"]
+      },
+      "ash-muted": {
+        "role": "neutral",
+        "displayName": "Ash Muted",
+        "canonical": "#9b93a8",
+        "tonalRamp": ["#1d1b21", "#33303a", "#4e4958", "#6d677a", "#878094", "#9b93a8", "#c2bccd", "#ebe8f0"]
+      },
+      "runic-gold": {
+        "role": "primary",
+        "displayName": "Runic Gold",
+        "canonical": "#e2b144",
+        "tonalRamp": ["#2b1f07", "#4d380d", "#755716", "#a17921", "#c99a32", "#e2b144", "#f0cf7d", "#fbf0cf"]
+      },
+      "ember-crimson": {
+        "role": "primary",
+        "displayName": "Ember Crimson",
+        "canonical": "#d93b48",
+        "tonalRamp": ["#2b090d", "#521219", "#7a1c28", "#a82736", "#d93b48", "#e8646f", "#f299a0", "#fad8db"]
+      },
+      "blood-deep": {
+        "role": "primary",
+        "displayName": "Blood Deep",
+        "canonical": "#7a1c28",
+        "tonalRamp": ["#24070b", "#470f17", "#7a1c28", "#9e2535", "#c4394b", "#de6474", "#efa0aa", "#fae0e3"]
+      },
+      "arcane-cyan": {
+        "role": "secondary",
+        "displayName": "Arcane Cyan",
+        "canonical": "#3fd2e8",
+        "tonalRamp": ["#08252b", "#10454f", "#196978", "#2591a3", "#33b6cc", "#3fd2e8", "#84e3f2", "#d4f6fc"]
+      },
+      "verdict-crit": {
+        "role": "tertiary",
+        "displayName": "Verdict Crit",
+        "canonical": "#f2c14e",
+        "tonalRamp": ["#2e2208", "#57410f", "#826218", "#b38724", "#d9a938", "#f2c14e", "#f7da88", "#fcf3d7"]
+      },
+      "verdict-normal": {
+        "role": "tertiary",
+        "displayName": "Verdict Normal",
+        "canonical": "#e9e2d0",
+        "tonalRamp": ["#26231d", "#453f34", "#696050", "#8f8470", "#b3a792", "#cfc5b0", "#e9e2d0", "#f7f4ec"]
+      },
+      "verdict-graze": {
+        "role": "tertiary",
+        "displayName": "Verdict Graze",
+        "canonical": "#d49a52",
+        "tonalRamp": ["#2b1c0c", "#4f3417", "#785124", "#a37033", "#c28842", "#d49a52", "#e6be8c", "#f7e7d2"]
+      },
+      "verdict-whiff": {
+        "role": "tertiary",
+        "displayName": "Verdict Whiff",
+        "canonical": "#8e889c",
+        "tonalRamp": ["#1b1921", "#312e3b", "#4a4657", "#676278", "#7d778c", "#8e889c", "#b8b3c4", "#e8e6ed"]
+      },
+      "verdict-backlash": {
+        "role": "tertiary",
+        "displayName": "Verdict Backlash",
+        "canonical": "#e03c4b",
+        "tonalRamp": ["#2e090d", "#57121a", "#851c28", "#b32737", "#e03c4b", "#eb6774", "#f59fa8", "#fcdce0"]
+      },
+      "shield-silver": {
+        "role": "tertiary",
+        "displayName": "Shield Silver",
+        "canonical": "#c6d4e1",
+        "tonalRamp": ["#1a2026", "#313b45", "#4c5a69", "#6b7d8f", "#8ea1b5", "#acc0d1", "#c6d4e1", "#e9eff5"]
+      },
+      "ward-gold": {
+        "role": "tertiary",
+        "displayName": "Ward Gold",
+        "canonical": "#ffd666",
+        "tonalRamp": ["#30250a", "#5c4814", "#8c6e1f", "#bd962d", "#e3b844", "#ffd666", "#ffe69e", "#fff6db"]
+      },
+      "heresy-violet": {
+        "role": "secondary",
+        "displayName": "Heresy Violet",
+        "canonical": "#b35cff",
+        "tonalRamp": ["#200d33", "#3d1a61", "#5d2891", "#7f38c4", "#9e4be8", "#b35cff", "#d19cff", "#f0deff"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Title screen, Boss nameplates, and Debrief outcomes." },
+      "headline": { "displayName": "Headline", "purpose": "Page headers, modal titles, and Codex section banners." },
+      "title": { "displayName": "Title", "purpose": "Class names, Sigil titles, and Pursuer entries." },
+      "body": { "displayName": "Body", "purpose": "Passive rules, lore passages, and modal descriptions." },
+      "label": { "displayName": "Label", "purpose": "Buttons, status pills, realm tags, and bit-width badges." },
+      "numeric": { "displayName": "Numeric", "purpose": "Active combat equation, countdown fuse, damage readouts, and input deck with slashed 0." }
+    },
+    "shadows": [
+      {
+        "name": "bevel-frame",
+        "value": "inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d",
+        "purpose": "Standard stone/iron panel, card, and modal container."
+      },
+      {
+        "name": "hard-lift",
+        "value": "0 4px 0 #08070d",
+        "purpose": "Resting depth for clickable buttons and numpad keys."
+      },
+      {
+        "name": "hard-pressed",
+        "value": "0 1px 0 #08070d",
+        "purpose": "Pressed mechanical state paired with translateY(3px)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-medieval",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Weighted medieval UI transitions, modals, and Over-Under FLIP Timeline swaps."
+      },
+      {
+        "name": "duration-letterbox",
+        "value": "320ms",
+        "purpose": "11% black bars and 1:1 synchronized HUD opacity fade."
+      },
+      {
+        "name": "duration-verdict-hold",
+        "value": "350ms",
+        "purpose": "Verdict banner hold before 200ms fade into action cinematic."
+      }
+    ],
+    "breakpoints": [
+      { "name": "portrait-mobile", "value": "390x844" },
+      { "name": "landscape-mobile", "value": "844x390" },
+      { "name": "desktop", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Forged blood-iron action trigger for decisive commands.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">BEGIN ESCAPE</button>",
+      "css": ".ds-btn-primary { font-family: 'Silkscreen', monospace; font-size: 0.75rem; letter-spacing: 0.04em; background: #7a1c28; color: #e9e2d0; padding: 10px 18px; min-height: 44px; border: 0; border-radius: 0; box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 4px 0 #08070d; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 80ms linear; } .ds-btn-primary:hover { background: #d93b48; } .ds-btn-primary:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Wrought-slate utility control for navigation, Redraw, and Pause actions.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">REDRAW</button>",
+      "css": ".ds-btn-secondary { font-family: 'Silkscreen', monospace; font-size: 0.75rem; letter-spacing: 0.04em; background: #16141f; color: #e9e2d0; padding: 10px 16px; min-height: 44px; border: 0; border-radius: 0; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 4px 0 #08070d; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-secondary:hover { background: #282436; color: #e2b144; } .ds-btn-secondary:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-btn-secondary:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
+    },
+    {
+      "name": "Reliquary Draft Card",
+      "kind": "card",
+      "refersTo": "panel-reliquary",
+      "description": "Stone-beveled Sigil or Relic draft card with inline tier badge.",
+      "html": "<article class=\"ds-card\"><span class=\"ds-pill\">COVENANT</span><h3 class=\"ds-card-title\">Ember Brand</h3><p class=\"ds-card-body\">Clean solves kindle 1 stack of Blaze on your pursuer.</p></article>",
+      "css": ".ds-card { background: #16141f; color: #e9e2d0; padding: 16px; border-radius: 0; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d; transition: box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-card:hover { box-shadow: inset 2px 2px 0 #e2b144, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d; } .ds-pill { display: inline-block; font-family: 'Silkscreen', monospace; font-size: 0.6875rem; background: #282436; color: #e2b144; padding: 2px 6px; margin-bottom: 8px; } .ds-card-title { margin: 0 0 6px; font-family: 'Pixelify Sans', sans-serif; font-size: 1.125rem; font-weight: 700; } .ds-card-body { margin: 0; font-family: 'Pixelify Sans', sans-serif; font-size: 0.9375rem; color: #9b93a8; }"
+    },
+    {
+      "name": "Equation Deck",
+      "kind": "input",
+      "refersTo": "equation-deck",
+      "description": "High-contrast slashed-zero monospace combat equation display and input well.",
+      "html": "<div class=\"ds-eq-deck\"><span class=\"ds-eq-tag\">4-BIT</span><span class=\"ds-eq-expr\">1010 XOR 0110</span><input class=\"ds-eq-input\" type=\"text\" value=\"1100\" aria-label=\"Equation answer\" /></div>",
+      "css": ".ds-eq-deck { display: flex; align-items: center; gap: 12px; background: #0b0a10; color: #e9e2d0; padding: 12px 16px; border-radius: 0; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d; } .ds-eq-tag { font-family: 'Silkscreen', monospace; font-size: 0.75rem; background: #282436; color: #3fd2e8; padding: 4px 6px; } .ds-eq-expr { font-family: 'JetBrains Mono', monospace; font-size: 1.5rem; font-weight: 700; font-feature-settings: 'zero' 1; font-variant-numeric: slashed-zero tabular-nums; } .ds-eq-input { width: 112px; background: #16141f; color: #f2c14e; border: 2px solid #47405c; border-radius: 0; padding: 6px 10px; font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; font-feature-settings: 'zero' 1; } .ds-eq-input:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; }"
+    },
+    {
+      "name": "Adaptive Numpad Key",
+      "kind": "button",
+      "refersTo": "numpad-key",
+      "description": "Tactile 48x48px touch key for Overworld decimal and Nethercore binary/hex input.",
+      "html": "<button class=\"ds-numpad-key\" type=\"button\" aria-label=\"Digit zero\">0</button>",
+      "css": ".ds-numpad-key { width: 48px; height: 48px; background: #16141f; color: #e9e2d0; border: 0; border-radius: 0; font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; font-feature-settings: 'zero' 1; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 3px 0 #08070d; cursor: pointer; } .ds-numpad-key:hover { background: #282436; color: #e2b144; } .ds-numpad-key:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-numpad-key:active { transform: translateY(2px); box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Heretic's Reliquary",
+    "overview": "Mathinik v2 inhabits a high-contrast 32-bit dark-fantasy medieval world shaped by the crisp silhouette clarity of Dead Cells and the austere liturgical ironwork of Blasphemous. Every pixel, panel bevel, and combat flash reads like wrought iron, blackened stone, tarnished brass, and forbidden candlelight rather than modern web chrome. The interface serves combat tension: equations cut through the dark with razor-sharp monospace contrast while the 480x270 integer-scaled arena remains the uncontested stage.\n\nAll rounded SaaS conventions are explicitly rejected: no soft border-radii on structural cards or buttons, no glassmorphic blur cards, no pastel gradients, no floating hover tooltip bubbles, and no raw Unicode emojis. Visual polish comes from pixel-exact geometry, stepped iron bevels, crisp 1px dark-ink contours, quantized light blooms, and weighted mechanical transitions.",
+    "keyCharacteristics": [
+      "Integer-Locked 32-Bit Pixel Craft: 480x270 offscreen colorBuf paired with a clamped additive lightBuf (globalAlpha <= 0.72) and strict snapPx() draw alignment.",
+      "Wrought-Iron & Parchment Hierarchy: Deep obsidian surfaces (#0b0a10), hammered catacomb slate panels (#16141f), warm parchment ivory text (#e9e2d0), and restrained runic gold (#e2b144) or blood crimson (#d93b48) accents.",
+      "Verdict-Coded Combat Legibility: Every solve outcome (Crit, Normal, Graze, Whiff, Backlash), damage channel (PHYSICAL, MAGIC, TRUE), and defense state (Silver Block, Golden Ward) carries a dedicated, unmistakable hue.",
+      "Zero-Noise Offline Precision: 100% locally bundled .woff2 fonts (Silkscreen, Pixelify Sans, JetBrains Mono with slashed 0) and pixel/SVG iconography."
+    ],
+    "rules": [
+      {
+        "name": "The Dark-Ink Contour Rule",
+        "body": "Every fighter rig, weapon, and structural UI surface is bounded by 1px #08070d dark ink so silhouettes never bleed into dark biome corridors.",
+        "section": "colors"
+      },
+      {
+        "name": "The Five-Verdict Semantics Rule",
+        "body": "Never reuse a verdict hue for unrelated chrome; players must distinguish Crit, Normal, Graze, Whiff, and Backlash purely by peripheral color flash within 350ms.",
+        "section": "colors"
+      },
+      {
+        "name": "The Jet-Black Letterbox Rule",
+        "body": "Cinematic 11% black bars stay pure #000000 at all times; 1-2 frame impact flashes render strictly inside the arena canvas behind fighters and never wash over letterbox bars.",
+        "section": "colors"
+      },
+      {
+        "name": "The Weighted Iron Motion Rule",
+        "body": "UI panels, modals, and Timeline FLIP swaps transition with weighted medieval inertia (cubic-bezier(0.22, 1, 0.36, 1)), never bouncy elastic springs or abrupt unsmoothed snaps.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use 0px corners with stepped 2px pixel bevels on all cards, buttons, modals, and inputs (#47405c top/left highlight, #08070d ink outline).",
+      "Do render every equation, timer, binary/hex value, and numeric readout in JetBrains Mono with font-feature-settings: \"zero\" 1 and tabular-nums.",
+      "Do keep 480x270 arena graphics integer-scaled (image-rendering: pixelated, imageSmoothingEnabled = false) and snap draw coordinates strictly via snapPx().",
+      "Do enforce >= 48x48px touch targets on mobile numpad keys and place Skip and Reroll at opposite ends of the control rail.",
+      "Do use aria-label attributes and crisp inline pills for metadata and status explanations.",
+      "Do keep player-facing UI copy concise and medieval, avoiding (), /, and & wherever clean wording exists."
+    ],
+    "donts": [
+      "Don't apply soft rounded corners (border-radius: 8px+), glassmorphic backdrop-filter blur cards, or blurry ambient drop shadows to game UI chrome.",
+      "Don't use raw Unicode emojis anywhere in index.html or src/** — render 32-bit pixel or SVG icons instead.",
+      "Don't add native HTML title=\"...\" hover tooltips or floating hover tooltip bubbles.",
+      "Don't load Google Fonts or any external font/icon CDN at runtime — serve exclusively from public/fonts/*.woff2.",
+      "Don't use fractional zoom on Milestone boss intros (1.0x integer pan + dark vignette only) or let impact flashes bleed over the 11% jet-black letterbox bars.",
+      "Don't introduce Reduced comfort tiers or SFX slider release test blips — keep comfort settings strict ON / OFF booleans."
+    ]
+  }
+}

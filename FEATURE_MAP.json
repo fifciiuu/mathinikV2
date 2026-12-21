@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "project": "Mathinik v2",
+  "specVersion": "v2.3",
+  "entry": "src/main.ts",
+  "routes": {
+    "home": {
+      "entry": "src/ui/pages/home_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/menus.css"],
+      "status": "planned_pass_3a",
+      "description": "Campfire Home hub with Resume Run, New Escape, Shop, Codex, and Settings."
+    },
+    "briefing": {
+      "entry": "src/ui/pages/briefing_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/menus.css"],
+      "status": "planned_pass_3a",
+      "description": "3-step Pre-Run Briefing for Class, Realm, Difficulty, and Edict selection."
+    },
+    "battle": {
+      "entry": "src/ui/pages/battle_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/battle_hud.css"],
+      "status": "planned_pass_3b",
+      "description": "Live combat arena with 480x270 dual-buffer renderer, FLIP Timeline, Input Deck, and Pause/Draft/Relic modals."
+    },
+    "debrief": {
+      "entry": "src/ui/pages/debrief_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/components.css"],
+      "status": "planned_pass_3b",
+      "description": "Post-run Escape or Defeat Debrief with Runic Gold payout and Dual-Realm Trial Ledger."
+    },
+    "shop": {
+      "entry": "src/ui/pages/shop_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/menus.css"],
+      "status": "planned_pass_3c",
+      "description": "Hybrid Class Pedestal unlocking the 5 Shop Hybrids with Runic Gold and alternating weapon pokes."
+    },
+    "codex": {
+      "entry": "src/ui/pages/codex_page.ts",
+      "router": "src/ui/scene_router.ts",
+      "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/menus.css"],
+      "status": "planned_pass_3c",
+      "description": "5-tab lazy Codex covering Classes, Pursuers, Reliquary, Afflictions, and Formula Grimoire."
+    },
+    "devlab": {
+      "entry": "src/dev/dev_lab.ts",
+      "router": "src/ui/scene_router.ts",
+      "queryFlag": "?lab=1",
+      "hash": "#devlab",
+      "status": "planned_pass_2a",
+      "description": "Full-screen developer animation, VFX, and combat bench executing 100% live combat modules."
+    }
+  },
+  "queryFlags": {
+    "lab": {
+      "syntax": "?lab=1",
+      "targetRoute": "devlab",
+      "entry": "src/dev/dev_lab.ts",
+      "description": "Boots directly into the live #devlab sandbox for skeleton, weapon, VFX, and boss inspection."
+    }
+  },
+  "systems": {
+    "storage": {
+      "entry": "src/storage/save_service.ts",
+      "tests": "tests/save.test.ts",
+      "status": "implemented_pass_0",
+      "description": "Versioned IndexedDB mathinik_v2_db (profile and activeRun stores) with corruption backup and in-memory fallback."
+    },
+    "math": {
+      "entry": "src/core/math/math_engine.ts",
+      "modules": ["src/core/math/math_engine.ts", "src/core/math/sanitizer.ts", "src/core/math/evaluator.ts"],
+      "tests": "tests/math.test.ts",
+      "status": "planned_pass_1a"
+    },
+    "timing": {
+      "entry": "src/core/timing/master_clock.ts",
+      "modules": ["src/core/timing/master_clock.ts", "src/core/timing/action_schema.ts", "src/presentation/clock_driver.ts"],
+      "tests": "tests/timing.test.ts",
+      "status": "planned_pass_1b"
+    },
+    "combat": {
+      "entry": "src/core/combat/combat_engine.ts",
+      "modules": [
+        "src/core/combat/fsm.ts",
+        "src/core/combat/damage.ts",
+        "src/core/combat/statuses.ts",
+        "src/core/combat/tempo.ts",
+        "src/core/combat/combat_engine.ts",
+        "src/core/combat/enemy_ai.ts"
+      ],
+      "tests": "tests/combat.test.ts",
+      "status": "planned_pass_1c"
+    },
+    "progression": {
+      "entry": "src/core/progression/sigil_draft.ts",
+      "modules": [
+        "src/core/progression/sigil_draft.ts",
+        "src/core/progression/economy.ts",
+        "src/core/progression/analytics.ts"
+      ],
+      "catalogs": "docs/CATALOG_NUMBERS.md",
+      "status": "planned_pass_1d"
+    },
+    "renderer": {
+      "entry": "src/presentation/render/compositor.ts",
+      "modules": [
+        "src/presentation/render/compositor.ts",
+        "src/presentation/render/skeletons.ts",
+        "src/presentation/render/weapon_renderer.ts",
+        "src/presentation/render/portrait_cache.ts",
+        "src/presentation/render/biome_renderer.ts",
+        "src/presentation/render/pools.ts"
+      ],
+      "status": "planned_pass_2a"
+    },
+    "vfx": {
+      "entry": "src/presentation/vfx/pixelfx_bridge.ts",
+      "modules": [
+        "src/presentation/vfx/pixelfx_bridge.ts",
+        "src/presentation/vfx/fusion_vfx.ts",
+        "src/presentation/vfx/buff_ascension_vfx.ts"
+      ],
+      "status": "planned_pass_2c"
+    },
+    "audio": {
+      "entry": "src/presentation/audio/audio_director.ts",
+      "modules": [
+        "src/presentation/audio/audio_director.ts",
+        "src/presentation/audio/medieval_bgm.ts"
+      ],
+      "status": "planned_pass_2d"
+    }
+  },
+  "userFlows": {
+    "newEscape": {
+      "steps": ["home", "briefing", "battle", "debrief"],
+      "persistence": "src/storage/save_service.ts",
+      "description": "Select Class, Realm, Difficulty, and Edicts; fight Waves R1-R30 (or Endless R31+); conclude at Debrief."
+    },
+    "saveAndResume": {
+      "steps": ["battle", "modals:pause:saveAndQuit", "home:resumeRun", "battle"],
+      "persistence": "src/storage/save_service.ts",
+      "description": "Save & Quit at any turn boundary; resume into exact battle state with locked problem seed and fresh solve clock."
+    },
+    "waveVictoryDraft": {
+      "steps": ["battle:waveClear", "modals:sigilDraft", "modals:relicChoice", "battle:corridor"],
+      "persistence": "src/storage/save_service.ts",
+      "description": "Atomic save locks rolled Sigils, remainingRedraws, and pending Champion Relic before modal display."
+    },
+    "hybridUnlock": {
+      "steps": ["home", "shop", "briefing"],
+      "persistence": "src/storage/save_service.ts",
+      "description": "Spend Runic Gold on one of 5 Shop Hybrids and equip it in Briefing."
+    },
+    "codexStudy": {
+      "steps": ["home", "codex"],
+      "persistence": "src/storage/save_service.ts",
+      "description": "Inspect Classes, encountered/vanquished Pursuers, Reliquary, Afflictions, and Formula Grimoire."
+    }
+  },
+  "cli": {
+    "check": "npm run check",
+    "guardrails": "npm run check:guardrails",
+    "fsmChart": "node scripts/export-fsm-chart.mjs --check",
+    "balanceSim": "npm run sim:balance",
+    "visualQa": "npm run qa:visual"
+  },
+  "assets": {
+    "fonts": [
+      "public/fonts/silkscreen-400.woff2",
+      "public/fonts/silkscreen-700.woff2",
+      "public/fonts/pixelify-sans-400.woff2",
+      "public/fonts/pixelify-sans-700.woff2",
+      "public/fonts/jetbrains-mono-400.woff2",
+      "public/fonts/jetbrains-mono-600.woff2",
+      "public/fonts/jetbrains-mono-700.woff2"
+    ]
+  }
+}

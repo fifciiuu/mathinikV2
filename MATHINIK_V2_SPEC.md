@@ -379,10 +379,14 @@ Split into **3 passes of 5 heroes** (or run 1 hero at a time if iterating silhou
 - **`SceneRouter`:** Persistent `#scene-curtain`, monotonic `navToken`, `try/catch/finally` mount guard, **`MasterClock`-driven `2.5s` safety watchdog** (zero `setTimeout`), single-flight `uiActionLock`.
 - **Home, 3-Step Briefing & Settings:**
   - *Home:* Live animated 32-bit campfire backdrop, inline username, `START`, `CONTINUE` (when `activeRun` exists), `SHOP`, `CODEX`, `SETTINGS`, `LAN PVP` (disabled placeholder).
-  - *Briefing:* 3-step wizard (`1. Class` -> `2. Realm & Difficulty` -> `3. Edicts & Launch`) recalling `lastLoadout`.
+  - *Briefing (3-Step Wizard Recalling `lastLoadout`, Zero Flavor Descriptions, `BEGIN ESCAPE` Strictly on Step 3):*
+    - *Persistent Frame:* Top stepper (`HOME`, clickable `1. CLASS` · `2. REALM` · `3. EDICTS`, Runic Gold) and bottom loadout ribbon (equipped class portrait/name, realm/difficulty tag, active Edict count, live RG multiplier, `BACK`/`NEXT` or `BEGIN ESCAPE`).
+    - *Step 1 — Class:* Filter tabs `ALL`, `MELEE`, `RANGED`, `HYBRID` (slim compact vertical rows: `40×40` portrait, name, weapon icon, damage type pip—zero stat walls or grids). Unowned Shop Hybrids render as **dimmed locked rows** (previewable on pedestal with poke disabled and `UNLOCK IN SHOP` badge, never overriding the equipped owned class in the bottom ribbon). Right live `480×270` torchlit pedestal (clickable `150ms`-cooldown poke, alternating A/B on Hybrids), Signature Passive rule, and `2×3` `HP`, `ATK`, `SPD`, `DEF`, `RES`, `PEN` bars with exact numbers.
+    - *Step 2 — Realm & Difficulty:* Side-by-side `OVERWORLD` and `NETHERCORE` cards with **full animated 32-bit pixelated thumbnails** driven from `biome_renderer.ts` via `MasterClock` (animating live on hover and while selected, respecting `Particles` toggle and `prefers-reduced-motion`). Switching Realms clears mismatched Realm Edicts while preserving active General Edicts. Four Difficulty cards (`EASY` `0.75×`, `MEDIUM` `1.00×`, `HARD` `1.30×`, `NIGHTMARE` `1.60×`) plus one static `Enemy Stats 1.0×` note—**no equation preview box and no descriptions**.
+    - *Step 3 — Edicts & Launch:* Filter tabs `ALL`, `GENERAL`, and active realm (`OVERWORLD` or `NETHERCORE`); `ALL` displays strictly the 5 General + 5 active-realm Edicts (never the unselected realm's 5). Wax-seal toggle rows display name, `+10% RG` seal, green inline pixel-SVG double-up chevron (`^^`) upside line, and red inline pixel-SVG double-down chevron (`vv`) downside line (zero raw Unicode emojis, zero prose). `0` active displays `STANDARD OATH`; `CLEAR ALL` appears when `>= 1` active.
   - *Settings:* `Master`, `Music`, `SFX` sliders + mutes (no test blip); strict `ON` / `OFF` toggles (`Screen Shake`, `Impact Flash`, `Particles`); two-step `Reset Profile`; zero JSON Export/Import.
 
-**Pass 3A Verification Gate & Artifacts:** Present `npm run check` green plus multi-viewport Playwright screenshots of Home, Briefing (all 3 steps), and Settings.
+**Pass 3A Verification Gate & Artifacts:** Present `npm run check` green plus multi-viewport Playwright screenshots (`1920×1080`, `1280×800`, `390×844`, `844×390`) of Home, Briefing (Step 1 `ALL` + locked Hybrid preview, Step 2 active/hovered Realm thumbnails, Step 3 `ALL` filtered Edicts), and Settings.
 
 ---
 
