@@ -119,8 +119,24 @@
         "src/core/progression/economy.ts",
         "src/core/progression/analytics.ts"
       ],
-      "catalogs": "docs/CATALOG_NUMBERS.md",
-      "status": "planned_pass_1d"
+      "catalogs": [
+        "docs/CATALOG_NUMBERS.md",
+        "src/data/classes.ts",
+        "src/data/weapons.ts",
+        "src/data/sigils.ts",
+        "src/data/edicts.ts",
+        "src/data/relics.ts",
+        "src/data/statuses.ts",
+        "src/data/biomes.ts",
+        "src/data/enemies/move_primitives.ts",
+        "src/data/enemies/scaling_curves.ts"
+      ],
+      "balanceSim": "scripts/sim-balance.mjs",
+      "tests": [
+        "tests/progression.test.ts",
+        "tests/catalog.test.ts"
+      ],
+      "status": "implemented_pass_1d"
     },
     "renderer": {
       "entry": "src/presentation/render/compositor.ts",
