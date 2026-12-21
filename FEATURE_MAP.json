@@ -84,9 +84,14 @@
     },
     "timing": {
       "entry": "src/core/timing/master_clock.ts",
-      "modules": ["src/core/timing/master_clock.ts", "src/core/timing/action_schema.ts", "src/presentation/clock_driver.ts"],
+      "modules": [
+        "src/core/timing/clock_types.ts",
+        "src/core/timing/master_clock.ts",
+        "src/core/timing/action_schema.ts",
+        "src/presentation/clock_driver.ts"
+      ],
       "tests": "tests/timing.test.ts",
-      "status": "planned_pass_1b"
+      "status": "implemented_pass_1b"
     },
     "combat": {
       "entry": "src/core/combat/combat_engine.ts",
