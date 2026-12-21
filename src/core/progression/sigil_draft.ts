@@ -488,6 +488,7 @@ export function buildHeroFromLoadout(input: {
     lifestealRatio: agg.lifestealRatio,
     reflectRatio: cls.reflectRatio,
     lastRitesCharges,
+    lastRitesSpent: input.lastRitesSpent === true,
     lastRitesHealRatio: lastRitesRatio > 0 ? lastRitesRatio : LAST_RITES_STACK1_HP_RATIO,
     invulnerableTurns: 0,
   });

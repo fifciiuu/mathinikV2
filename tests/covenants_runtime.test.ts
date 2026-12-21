@@ -7,7 +7,8 @@ import {
 } from '../src/core/combat/combat_engine.ts';
 import type { BattleState, Combatant } from '../src/core/combat/combat_types.ts';
 import { applyHealingOrSiphon, applyShieldGain, getShieldCap } from '../src/core/combat/damage.ts';
-import { applyStatus, getStatusStacks, hasStatus, resolveDotTick } from '../src/core/combat/statuses.ts';
+import { resolveDotTick } from '../src/core/combat/dot_tick.ts';
+import { applyStatus, getStatusStacks, hasStatus } from '../src/core/combat/statuses.ts';
 import { getBaseTempoInterval } from '../src/core/combat/tempo.ts';
 import {
   applySigilPick,

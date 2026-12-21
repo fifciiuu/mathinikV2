@@ -1,4 +1,4 @@
-# MATHINIK v2 — Frozen Numeric Catalog & Balance Tables (v2.3)
+# MATHINIK v2 — Frozen Numeric Catalog & Balance Tables (v2.4)
 
 Single numeric source of truth for Pass 1A, Pass 1C, Pass 1D, and Pass 3D. Every stat, passive, status, Sigil, Covenant, Edict, Relic, and scaling curve here is locked; tune only the Enemy Curve multipliers if `npm run sim:balance` falls outside target turn windows (`>= 5` Regular, `20–50` Milestone).
 
@@ -38,14 +38,14 @@ Difficulty scales **math complexity and Runic Gold only** (`1.0×` enemy stats a
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `vagrant_bladesman` — **Vagrant Bladesman** | Sword | PHYS | 105 / 22 / 108 | 10 / 8 / 12 | **Momentum Edge:** Clean solves grant +1 Momentum (max 5: +2 ATK, +3 SPD/stack; persists all battle, drops 2 stacks on Whiff/Backlash). Crits delay enemy +15 Tempo. |
 | 2 | `flagellant_reaver` — **Flagellant Reaver** | 2H Axe | PHYS | 118 / 26 / 96 | 12 / 8 / 12 | **Bloodied Ferocity:** +30% additive DMG while `<= 35%` HP. Crits shred 10 enemy Shield before damage lands. |
-| 3 | `bastion_warden` — **Bastion Warden** | Greatsword | PHYS | 135 / 25 / 90 | 18 / 12 / 10 | **Iron Bulwark:** Clean solves grant +5 Shield. Crits prime *Bulwark*, converting 50% of next incoming hit into Shield. |
+| 3 | `bastion_warden` — **Bastion Warden** | Greatsword | PHYS | 135 / 25 / 90 | 18 / 12 / 10 | **Iron Bulwark:** Clean solves grant +5 Shield. Crits prime *Bulwark*, halving the next incoming hit and awarding 50% of its post-mitigation damage (minimum +1, consumed even on 1-damage hits) as Shield *after* the triggering hit resolves. |
 | 4 | `aether_lancer` — **Aether Lancer** | Spear | MAGIC | 104 / 22 / 106 | 8 / 12 / 12 | **Runic Intercept:** +25% additive DMG vs enemies acting next on the Timeline or charging an Ultimate. Crits inflict `Weak` (3 turns). |
-| 5 | `runefist_ascetic` — **Runefist Ascetic** | **Gauntlets** | MAGIC | 110 / 21 / 110 | 12 / 12 / 10 | **Pressure Points:** Clean solves inflict `Vulnerable` (3 turns). While Shielded, take -5 flat damage per hit. |
+| 5 | `runefist_ascetic` — **Runefist Ascetic** | **Gauntlets** | MAGIC | 110 / 21 / 110 | 12 / 12 / 10 | **Pressure Points:** Clean solves inflict `Vulnerable` (3 turns). While Shielded, take -5 flat damage per hit (capped at -5 total across Champion/Pinnacle multi-hit Ultimates). |
 | 6 | `cinder_apostate` — **Cinder Apostate** | Wand | MAGIC | 94 / 25 / 108 | 6 / 14 / 12 | **Kindled Formula:** Clean solves apply 1 stack of `Blaze`. Crits deal +25% additive DMG vs enemies with `Blaze`. |
 | 7 | `sanguine_scribe` — **Sanguine Scribe** | Tome | MAGIC | 106 / 19 / 102 | 8 / 14 / 10 | **Vitality Ledger:** Clean solves heal +6 HP. Crits heal +12 HP and cleanse 1 debuff. |
 | 8 | `gallows_marksman` — **Gallows Marksman** | Bow | PHYS | 96 / 24 / 106 | 8 / 8 / 14 | **Siege Volley:** +25% additive DMG vs Milestones or Shielded foes; strips 8 Shield on hit. |
 | 9 | `nightblade_calculist` — **Nightblade Calculist** | Throwing Daggers | PHYS | 90 / 23 / 116 | 6 / 8 / 12 | **Split-Second Tempo:** +3% wider Crit window (`0.67` `remainingRatio`) and +15% extra Tempo advance on Crits (total +45%). |
-| 10 | `blight_astrologer` — **Blight Astrologer** | Astral Orb | MAGIC | 98 / 23 / 104 | 6 / 14 / 12 | **Septic Alignment:** Clean solves apply 1 stack of `Blight`. Crits detonate 50% of remaining `Blight` damage immediately and refresh duration to 3 turns. |
+| 10 | `blight_astrologer` — **Blight Astrologer** | Astral Orb | MAGIC | 98 / 23 / 104 | 6 / 14 / 12 | **Septic Alignment:** Clean solves apply 1 stack of `Blight`. Crits detonate 50% of remaining `Blight` damage immediately (capped at `2.5×` player `ATK`) and refresh duration to 3 turns. |
 
 ### 5 Shop Hybrids (Runic Gold — 2 Weapons `AABB` max-2-in-a-row, 2 Damage Types)
 

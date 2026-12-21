@@ -6,7 +6,7 @@ import type {
   MathProblem,
   RealmId,
   SolveVerdict,
-} from '../types.ts';
+} from '../math/math_types.ts';
 
 export const BATTLE_FSM_STATES = [
   'INTRO',
@@ -27,7 +27,7 @@ export const BATTLE_FSM_STATES = [
 
 export type BattlePhase = (typeof BATTLE_FSM_STATES)[number];
 
-export const DAMAGE_TYPES = ['PHYSICAL', 'MAGIC', 'TRUE'] as const;
+const DAMAGE_TYPES = ['PHYSICAL', 'MAGIC', 'TRUE'] as const;
 export type DamageType = (typeof DAMAGE_TYPES)[number];
 
 export type CombatantRole = 'HERO' | 'PURSUER';
@@ -51,7 +51,7 @@ export const BASE_CLASS_IDS = [
   'blight_astrologer',
 ] as const;
 
-export const HYBRID_CLASS_IDS = [
+const HYBRID_CLASS_IDS = [
   'spellblade_heretic',
   'gilded_cutthroat',
   'bloodforged_ravager',
@@ -88,8 +88,8 @@ export const RELIC_IDS = [
 ] as const;
 export type RelicId = (typeof RELIC_IDS)[number];
 
-export const BASE_DOT_IDS = ['blaze', 'bleed', 'poison', 'blight'] as const;
-export const DOT_FUSION_IDS = [
+const BASE_DOT_IDS = ['blaze', 'bleed', 'poison', 'blight'] as const;
+const DOT_FUSION_IDS = [
   'hellfire',
   'plagueburst',
   'cauterize',
@@ -97,13 +97,8 @@ export const DOT_FUSION_IDS = [
   'gangrene',
   'venomblood',
 ] as const;
-export const PERSISTENT_FUSION_IDS = [
-  'plagueburst',
-  'gangrene',
-  'venomblood',
-] as const;
-export const HARD_CC_IDS = ['stun', 'slumber', 'torpor'] as const;
-export const DEBUFF_IDS = [
+const HARD_CC_IDS = ['stun', 'slumber', 'torpor'] as const;
+const DEBUFF_IDS = [
   'branded',
   'slow',
   'weak',
@@ -130,9 +125,7 @@ export const ALL_STATUS_IDS = [
 
 export type BaseDotId = (typeof BASE_DOT_IDS)[number];
 export type DotFusionId = (typeof DOT_FUSION_IDS)[number];
-export type PersistentFusionId = (typeof PERSISTENT_FUSION_IDS)[number];
 export type HardCcId = (typeof HARD_CC_IDS)[number];
-export type DebuffId = (typeof DEBUFF_IDS)[number];
 export type CritBuffId = (typeof CRIT_BUFF_IDS)[number];
 export type StatusId = (typeof ALL_STATUS_IDS)[number];
 
@@ -239,6 +232,7 @@ export interface Combatant {
   readonly lifestealRatio: number;
   readonly reflectRatio: number;
   readonly lastRitesCharges: number;
+  readonly lastRitesSpent: boolean;
   readonly lastRitesHealRatio: number;
   readonly crownUsed: boolean;
   readonly haltingSealUsed: boolean;
@@ -328,6 +322,8 @@ export interface DotTickStep {
   readonly damageType: DamageType;
   readonly shieldShredded: number;
   readonly shieldAbsorbed: number;
+  readonly silverBlock: boolean;
+  readonly shieldBroken: boolean;
   readonly hpDamage: number;
   readonly totalDamage: number;
   readonly tempoDelayApplied: number;
@@ -384,6 +380,7 @@ export interface BattleState {
   readonly consecutiveActorTurns: number;
   readonly queuedBonusTurnActorId: string | null;
   readonly activeProblem: MathProblem | null;
+  readonly lockedProblemSeed: number | null;
   readonly problemHistory: readonly string[];
   readonly previousTurnWasHeresy: boolean;
   readonly activeVerbs: ActiveVerbsState;
@@ -500,6 +497,12 @@ export type CombatEvent =
   | {
       readonly type: 'TURN_PRECOMPUTED';
       readonly resolution: TurnResolution;
+    }
+  | {
+      readonly type: 'ULTIMATE_CHARGE_STARTED';
+      readonly actorId: string;
+      readonly ultimateMoveId: string | null;
+      readonly ultimateMoveName: string | null;
     }
   | {
       readonly type: 'HIT_GATE_COMMITTED';

@@ -140,15 +140,11 @@ const TRANSITION_LOOKUP: ReadonlyMap<
   return map;
 })();
 
-export function isBattlePhase(value: string): value is BattlePhase {
-  return (BATTLE_FSM_STATES as readonly string[]).includes(value);
-}
-
 export function canTransition(from: BattlePhase, to: BattlePhase): boolean {
   return TRANSITION_LOOKUP.get(from)?.has(to) ?? false;
 }
 
-export function getValidTargets(from: BattlePhase): readonly BattlePhase[] {
+function getValidTargets(from: BattlePhase): readonly BattlePhase[] {
   const targets = TRANSITION_LOOKUP.get(from);
   return targets ? [...targets] : [];
 }

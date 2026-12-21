@@ -21,6 +21,7 @@ colors:
   shield-silver: "#c6d4e1"
   ward-gold: "#ffd666"
   heresy-violet: "#b35cff"
+  edict-upside: "#5cd68d"
 typography:
   display:
     fontFamily: "'Silkscreen', monospace"
@@ -144,6 +145,7 @@ A dark catacomb stone foundation punctuated by liturgical gold, fresh crimson, a
 - **Verdict Backlash** (`#e03c4b`): Danger-zone wrong answers, timeouts, and `TRUE` white-crimson strikes.
 - **Shield Silver** (`#c6d4e1`): Absorbed Shield ripple flashes and iron-glass Shield Break shards.
 - **Ward Gold** (`#ffd666`): Continuous golden invulnerability outline and `Last Rites` immunity shell.
+- **Edict Upside** (`#5cd68d`): Green positive-upside token paired with vertically stacked upward double-arrowhead pixel SVGs on Edict toggle rows (contrasted with `Ember Crimson` `#d93b48` vertically stacked downward double-arrowhead pixel SVGs for challenge lines).
 
 ### Neutral
 - **Obsidian Void** (`#0b0a10`): Deepest viewport backdrop and equation frame well.
@@ -183,6 +185,10 @@ A dark catacomb stone foundation punctuated by liturgical gold, fresh crimson, a
   - **Portrait Mobile (`390x844`):** Tight `320x210` integer crop of the combat arena anchored at top, with Timeline, Equation Deck, and full-width Adaptive Numpad stacked cleanly below above the `visualViewport` safe area.
   - **Calibrated Landscape Mobile (`844x390`):** Strict 2-column combat cockpit—left `62%` houses the fixed-aspect `480x270` arena canvas, slim HUD, and equation strip; right `38%` houses the full-height adaptive numpad with `Skip` and `Reroll` pinned at opposite ends (`>= 48x48px` targets).
 - **Spacing Rhythm:** `4px` pixel-grid base (`xs: 4px`, `sm: 8px`, `md: 12px`, `lg: 16px`, `xl: 24px`).
+- **Pre-Run Briefing (3-Step Zero-Prose Wizard):**
+  - *Step 1 — Class:* Filter tabs (`ALL`, `MELEE`, `RANGED`, `HYBRID`) over slim compact rows (`40x40` portrait, name, weapon icon, damage pip) paired with a live `480x270` torchlit pedestal (`150ms`-cooldown clickable poke, alternating Weapon A/B on Hybrids), Signature Passive rule, and `2x3` stat bars. Unowned Shop Hybrids render as dimmed locked rows (`UNLOCK IN SHOP` badge, previewable on the pedestal with poke disabled and without overriding the equipped owned class).
+  - *Step 2 — Realm & Difficulty:* Side-by-side `OVERWORLD` and `NETHERCORE` cards featuring full animated 32-bit pixelated thumbnails driven by `biome_renderer.ts` via `MasterClock` (animating on hover and while selected, honoring `Particles` and `prefers-reduced-motion`), plus four Difficulty cards and one static `Enemy Stats 1.0x` note — zero prose descriptions and zero equation preview box.
+  - *Step 3 — Edicts & Launch:* Scoped tabs (`ALL`, `GENERAL`, active realm) showing strictly General + active-realm Edicts as wax-seal toggles with `+10% RG` badge, green `Edict Upside` (`#5cd68d`) **vertically stacked double arrowheads** (two stacked upward arrowheads as inline pixel SVG) for the upside line, and red `Ember Crimson` (`#d93b48`) **vertically stacked double arrowheads** (two stacked downward arrowheads as inline pixel SVG) for the challenge line. `BEGIN ESCAPE` sits strictly on Step 3.
 
 ## Elevation & Depth
 
@@ -226,9 +232,9 @@ High-contrast combat casting console showing the active expression, shrinking co
 - **States:** Normal border in `Steel Highlight`; `80-89%` elapsed Sparks Warning triggers ember crackle highlight; `90-100%` Danger Zone shifts border to `Ember Crimson`; `Heresy` / `Arch-Heresy` wraps frame in `Heresy Violet`; `Oracle's Halting Seal` triggers gold-violet rewind flash.
 
 ### Adaptive Numpad Key
-Tactile grid key supporting Overworld digits/decimal and Nethercore binary/hex (`0-9`, `A-F`, backspace, submit).
-- **Shape & Color:** `0px` radius, minimum `48x48px` touch target, `Catacomb Slate` (`#16141f`) fill, `JetBrains Mono` bold glyph, stepped bevel with mechanical press offset.
-- **States:** Hover brightens to `Iron Bevel`; Active snaps down `2px` instantly with zero lag.
+Tactile grid key supporting Overworld digits, dynamic `.` key when `Fractured Scales` is active, and Nethercore binary/hex (`0-9`, `A-F`, backspace, submit).
+- **Shape & Color:** `0px` radius, minimum `48x48px` touch target, `Catacomb Slate` (`#16141f`) fill, `JetBrains Mono` bold glyph, stepped bevel with `0 4px 0 #08070d` mechanical lift.
+- **States:** Hover brightens to `Iron Bevel` with `Runic Gold` glyph (`cubic-bezier(0.22, 1, 0.36, 1)`); Active presses `translateY(3px)` with `0 1px 0 #08070d`.
 
 ### Over-Under FLIP Timeline Card
 Horizontal turn-order index cards showing Hero and Pursuer action sequence without directional arrows.

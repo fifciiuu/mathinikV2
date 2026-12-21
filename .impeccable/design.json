@@ -117,6 +117,12 @@
         "displayName": "Heresy Violet",
         "canonical": "#b35cff",
         "tonalRamp": ["#200d33", "#3d1a61", "#5d2891", "#7f38c4", "#9e4be8", "#b35cff", "#d19cff", "#f0deff"]
+      },
+      "edict-upside": {
+        "role": "tertiary",
+        "displayName": "Edict Upside",
+        "canonical": "#5cd68d",
+        "tonalRamp": ["#0c2918", "#164d2d", "#227544", "#319e5d", "#45c278", "#5cd68d", "#94e6b4", "#d6f7e3"]
       }
     },
     "typographyMeta": {
@@ -174,7 +180,7 @@
       "refersTo": "button-primary",
       "description": "Forged blood-iron action trigger for decisive commands.",
       "html": "<button class=\"ds-btn-primary\" type=\"button\">BEGIN ESCAPE</button>",
-      "css": ".ds-btn-primary { font-family: 'Silkscreen', monospace; font-size: 0.75rem; letter-spacing: 0.04em; background: #7a1c28; color: #e9e2d0; padding: 10px 18px; min-height: 44px; border: 0; border-radius: 0; box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 4px 0 #08070d; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 80ms linear; } .ds-btn-primary:hover { background: #d93b48; } .ds-btn-primary:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
+      "css": ".ds-btn-primary { font-family: 'Silkscreen', monospace; font-size: 0.75rem; letter-spacing: 0.04em; background: #7a1c28; color: #e9e2d0; padding: 10px 18px; min-height: 44px; border: 0; border-radius: 0; box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 4px 0 #08070d; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 80ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #d93b48; } .ds-btn-primary:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 #a82736, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
     },
     {
       "name": "Secondary Button",
@@ -189,7 +195,7 @@
       "kind": "card",
       "refersTo": "panel-reliquary",
       "description": "Stone-beveled Sigil or Relic draft card with inline tier badge.",
-      "html": "<article class=\"ds-card\"><span class=\"ds-pill\">COVENANT</span><h3 class=\"ds-card-title\">Ember Brand</h3><p class=\"ds-card-body\">Clean solves kindle 1 stack of Blaze on your pursuer.</p></article>",
+      "html": "<article class=\"ds-card\"><span class=\"ds-pill\">COVENANT</span><h3 class=\"ds-card-title\">Inferno Spark</h3><p class=\"ds-card-body\">35% chance on solve to apply Blaze.</p></article>",
       "css": ".ds-card { background: #16141f; color: #e9e2d0; padding: 16px; border-radius: 0; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d; transition: box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-card:hover { box-shadow: inset 2px 2px 0 #e2b144, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d; } .ds-pill { display: inline-block; font-family: 'Silkscreen', monospace; font-size: 0.6875rem; background: #282436; color: #e2b144; padding: 2px 6px; margin-bottom: 8px; } .ds-card-title { margin: 0 0 6px; font-family: 'Pixelify Sans', sans-serif; font-size: 1.125rem; font-weight: 700; } .ds-card-body { margin: 0; font-family: 'Pixelify Sans', sans-serif; font-size: 0.9375rem; color: #9b93a8; }"
     },
     {
@@ -204,9 +210,9 @@
       "name": "Adaptive Numpad Key",
       "kind": "button",
       "refersTo": "numpad-key",
-      "description": "Tactile 48x48px touch key for Overworld decimal and Nethercore binary/hex input.",
+      "description": "Tactile 48x48px touch key for Overworld digits, dynamic Fractured Scales decimal point, and Nethercore binary/hex input.",
       "html": "<button class=\"ds-numpad-key\" type=\"button\" aria-label=\"Digit zero\">0</button>",
-      "css": ".ds-numpad-key { width: 48px; height: 48px; background: #16141f; color: #e9e2d0; border: 0; border-radius: 0; font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; font-feature-settings: 'zero' 1; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 3px 0 #08070d; cursor: pointer; } .ds-numpad-key:hover { background: #282436; color: #e2b144; } .ds-numpad-key:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-numpad-key:active { transform: translateY(2px); box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
+      "css": ".ds-numpad-key { width: 48px; height: 48px; background: #16141f; color: #e9e2d0; border: 0; border-radius: 0; font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; font-feature-settings: 'zero' 1; box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 4px 0 #08070d; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 80ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-numpad-key:hover { background: #282436; color: #e2b144; } .ds-numpad-key:focus-visible { outline: 2px solid #e2b144; outline-offset: 2px; } .ds-numpad-key:active { transform: translateY(3px); box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 1px 0 #08070d; }"
     }
   ],
   "narrative": {
@@ -216,7 +222,8 @@
       "Integer-Locked 32-Bit Pixel Craft: 480x270 offscreen colorBuf paired with a clamped additive lightBuf (globalAlpha <= 0.72) and strict snapPx() draw alignment.",
       "Wrought-Iron & Parchment Hierarchy: Deep obsidian surfaces (#0b0a10), hammered catacomb slate panels (#16141f), warm parchment ivory text (#e9e2d0), and restrained runic gold (#e2b144) or blood crimson (#d93b48) accents.",
       "Verdict-Coded Combat Legibility: Every solve outcome (Crit, Normal, Graze, Whiff, Backlash), damage channel (PHYSICAL, MAGIC, TRUE), and defense state (Silver Block, Golden Ward) carries a dedicated, unmistakable hue.",
-      "Zero-Noise Offline Precision: 100% locally bundled .woff2 fonts (Silkscreen, Pixelify Sans, JetBrains Mono with slashed 0) and pixel/SVG iconography."
+      "Zero-Noise Offline Precision: 100% locally bundled .woff2 fonts (Silkscreen, Pixelify Sans, JetBrains Mono with slashed 0) and pixel/SVG iconography.",
+      "Zero-Prose 3-Step Briefing: Filterable roster (ALL/MELEE/RANGED/HYBRID) with dimmed locked Shop Hybrids (UNLOCK IN SHOP, pedestal poke disabled), live 480x270 torchlit pedestal, full animated 32-bit Realm thumbnails from biome_renderer.ts, and green/red vertically stacked double-arrowhead pixel SVGs on Edict rows."
     ],
     "rules": [
       {

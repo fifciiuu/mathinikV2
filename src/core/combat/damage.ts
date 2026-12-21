@@ -27,33 +27,33 @@ export {
   type SingleHitOutcome,
 } from './hit_gates.ts';
 
-export const SHIELD_CAP_MULTIPLIER = 2.0;
+const SHIELD_CAP_MULTIPLIER = 2.0;
 export const HERO_MITIGATION_FLOOR = 0.25;
 export const PURSUER_MITIGATION_FLOOR = 0.05;
 
-export const COMBO_BASE_CAP = 0.6;
-export const COMBO_ASYMPTOTE_CAP = 0.9;
-export const WEAK_PER_STACK = 0.15;
-export const WEAK_MIN_MULT = 0.4;
-export const VULN_PER_STACK = 0.15;
+const COMBO_BASE_CAP = 0.6;
+const COMBO_ASYMPTOTE_CAP = 0.9;
+const WEAK_PER_STACK = 0.15;
+const WEAK_MIN_MULT = 0.4;
+const VULN_PER_STACK = 0.15;
 
-export const SUNDER_FLAT_PER_STACK = 15;
-export const GANGRENE_FLAT_REDUCTION = 10;
-export const BRANDED_PCT_PER_STACK = 0.15;
-export const SUNDERED_WARD_DEF_MULT = 0.8;
-export const SUNDERED_WARD_PEN_BONUS = 15;
+const SUNDER_FLAT_PER_STACK = 15;
+const GANGRENE_FLAT_REDUCTION = 10;
+const BRANDED_PCT_PER_STACK = 0.15;
+const SUNDERED_WARD_DEF_MULT = 0.8;
+const SUNDERED_WARD_PEN_BONUS = 15;
 
-export const FORTIFY_DEF_BONUS = 20;
-export const WARD_RES_BONUS = 20;
-export const PIERCE_PEN_BONUS = 20;
-export const AEGIS_INCOMING_MULT = 0.85;
+const FORTIFY_DEF_BONUS = 20;
+const WARD_RES_BONUS = 20;
+const PIERCE_PEN_BONUS = 20;
+const AEGIS_INCOMING_MULT = 0.85;
 export const FLEET_FOOTWORK_GAIN_MULT = 0.65;
 export const BLAZE_SHIELD_MULT = 1.75;
 export const INFERNO_BLAZE_SHIELD_MULT = 2.25;
 export const CRUCIBLE_LOW_HP_INCOMING_MULT = 0.9;
-export const AUTOMATONS_HEART_DEF_RES_BONUS = 15;
-export const TEMPERED_MARROW_CAP = 24;
-export const RUNEFIST_SHIELDED_FLAT_REDUCTION = 5;
+const AUTOMATONS_HEART_DEF_RES_BONUS = 15;
+const TEMPERED_MARROW_CAP = 24;
+const RUNEFIST_SHIELDED_FLAT_REDUCTION = 5;
 
 function getStacksOnUnit(unit: Combatant, id: StatusId): number {
   return unit.statuses.find((entry) => entry.id === id)?.stacks ?? 0;
@@ -72,7 +72,7 @@ export function clampShield(shield: number, maxHp: number): number {
   return Math.min(getShieldCap(maxHp), Math.max(0, Math.round(shield)));
 }
 
-export function computeShieldGain(
+function computeShieldGain(
   unit: Combatant,
   rawGain: number,
   edictIds: readonly EdictId[] = [],
@@ -198,11 +198,11 @@ export function computeComboMultiplier(combo: number, hasAsymptote = false): num
   return 1 + bonus;
 }
 
-export function computeWeakMultiplier(weakStacks: number): number {
+function computeWeakMultiplier(weakStacks: number): number {
   return Math.max(WEAK_MIN_MULT, 1 - WEAK_PER_STACK * Math.max(0, weakStacks));
 }
 
-export function computeVulnerableMultiplier(vulnStacks: number): number {
+function computeVulnerableMultiplier(vulnStacks: number): number {
   return 1 + VULN_PER_STACK * Math.max(0, vulnStacks);
 }
 

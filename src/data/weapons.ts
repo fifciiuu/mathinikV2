@@ -560,7 +560,7 @@ const TOME_CRIT: ActionScript = {
       sfxId: 'tome_volley',
     },
     {
-      t: 315,
+      t: 350,
       freezeMs: 115,
       shakePx: 5,
       impactFlash: true,

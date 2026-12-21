@@ -50,6 +50,14 @@ export const VFX_IDS = [
   'boss_ultimate_strike',
   'pinnacle_singularity_inhale',
   'pinnacle_singularity_detonate',
+  'dot_blaze_tick',
+  'dot_bleed_tick',
+  'dot_poison_tick',
+  'dot_blight_tick',
+  'cc_stun',
+  'cc_slumber',
+  'cc_torpor',
+  'cc_slumber_wake',
 ] as const;
 
 export const SFX_IDS = [
@@ -93,13 +101,21 @@ export const SFX_IDS = [
   'boss_ultimate_blast',
   'pinnacle_inhale',
   'pinnacle_detonate',
+  'dot_blaze_tick',
+  'dot_bleed_tick',
+  'dot_poison_tick',
+  'dot_blight_tick',
+  'cc_stun',
+  'cc_slumber',
+  'cc_torpor',
+  'cc_slumber_wake',
 ] as const;
 
 export type VfxId = (typeof VFX_IDS)[number];
 export type SfxId = (typeof SFX_IDS)[number];
 
-export const VALID_VFX_IDS: ReadonlySet<string> = new Set<string>(VFX_IDS);
-export const VALID_SFX_IDS: ReadonlySet<string> = new Set<string>(SFX_IDS);
+const VALID_VFX_IDS: ReadonlySet<string> = new Set<string>(VFX_IDS);
+const VALID_SFX_IDS: ReadonlySet<string> = new Set<string>(SFX_IDS);
 
 export function isVfxId(value: string): value is VfxId {
   return VALID_VFX_IDS.has(value);

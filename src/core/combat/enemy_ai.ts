@@ -4,16 +4,15 @@ import type { Combatant, EnemyMove } from './combat_types.ts';
 import { getEffectiveAtk } from './damage.ts';
 import { isInDesperation } from './statuses.ts';
 
-export const DESPERATION_HP_RATIO = 0.3;
 export const DESPERATION_DMG_BONUS = 0.2;
 export const DESPERATION_LIFESTEAL_RATIO = 0.15;
 
-export const ULTIMATE_CHARGE_CADENCE_NORMAL = 4;
-export const ULTIMATE_CHARGE_CADENCE_DESPERATION = 3;
+const ULTIMATE_CHARGE_CADENCE_NORMAL = 4;
+const ULTIMATE_CHARGE_CADENCE_DESPERATION = 3;
 
-export const ENEMY_BACKLASH_CHANCE = 0.05;
-export const ENEMY_BACKLASH_MIN_DMG = 5;
-export const ENEMY_BACKLASH_ATK_RATIO = 0.5;
+const ENEMY_BACKLASH_CHANCE = 0.05;
+const ENEMY_BACKLASH_MIN_DMG = 5;
+const ENEMY_BACKLASH_ATK_RATIO = 0.5;
 export const ENEMY_BACKLASH_TEMPO_MULT = 1.25;
 
 export const FALLBACK_ENEMY_ACTION_SCRIPT: ActionScript = {
@@ -36,7 +35,7 @@ export const FALLBACK_ENEMY_ACTION_SCRIPT: ActionScript = {
   ],
 };
 
-export const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
+const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
   id: 'enemy_ultimate_charge',
   windupMs: 180,
   dashMs: 0,
@@ -46,7 +45,7 @@ export const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
   hits: [],
 };
 
-export const ENEMY_BACKLASH_ACTION_SCRIPT: ActionScript = {
+const ENEMY_BACKLASH_ACTION_SCRIPT: ActionScript = {
   id: 'enemy_backlash_recoil',
   windupMs: 100,
   dashMs: 0,
@@ -74,20 +73,20 @@ const FALLBACK_ENEMY_MOVE: EnemyMove = {
   actionScript: FALLBACK_ENEMY_ACTION_SCRIPT,
 };
 
-export function canEnemyChargeUltimate(enemy: Combatant): boolean {
+function canEnemyChargeUltimate(enemy: Combatant): boolean {
   return (
     (enemy.rank === 'CHAMPION' || enemy.rank === 'PINNACLE') &&
     enemy.ultimateMove !== null
   );
 }
 
-export function getUltimateChargeCadence(enemy: Combatant): number {
+function getUltimateChargeCadence(enemy: Combatant): number {
   return isInDesperation(enemy)
     ? ULTIMATE_CHARGE_CADENCE_DESPERATION
     : ULTIMATE_CHARGE_CADENCE_NORMAL;
 }
 
-export function computeEnemyBacklashDamage(enemy: Combatant): number {
+function computeEnemyBacklashDamage(enemy: Combatant): number {
   return Math.max(
     ENEMY_BACKLASH_MIN_DMG,
     Math.round(getEffectiveAtk(enemy) * ENEMY_BACKLASH_ATK_RATIO),

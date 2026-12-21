@@ -9,18 +9,23 @@ import type {
   DotTickResolution,
   DotTickStep,
   StatusId,
-  StatusInstance,
 } from './combat_types.ts';
 import {
   BLAZE_SHIELD_MULT,
-  CRUCIBLE_LOW_HP_INCOMING_MULT,
   INFERNO_BLAZE_SHIELD_MULT,
   applyShieldGain,
   applySingleHitDamage,
-  computeEffectiveDefensiveStat,
-  computeHyperbolicMitigation,
 } from './damage.ts';
 import { applyMilestoneGuardDamage } from './combat_reactions.ts';
+import {
+  buildDotStep,
+  computeDotRawAmount,
+  computeFusionBurstRaw,
+  consumeOneStack,
+  mitigateDotDamage,
+  scaleIncomingDotForDefender,
+  wakeSlumberIfDamaged,
+} from './dot_helpers.ts';
 import {
   computeBaseDotPotencyMult,
   computeFusionPotencyMult,
@@ -50,114 +55,13 @@ export const FUSION_PRIORITY_RECIPE: readonly {
   { id: 'venomblood', primerA: 'bleed', primerB: 'poison' },
 ] as const;
 
-export const DOT_TICK_EXECUTION_ORDER: readonly StatusId[] = [
+const DOT_TICK_EXECUTION_ORDER: readonly StatusId[] = [
   'blaze', 'bleed', 'poison', 'blight', 'plagueburst', 'venomblood',
 ] as const;
 
-export const CRIMSON_RUPTURE_CRIT_CHANCE = 0.3;
-export const CRIMSON_RUPTURE_CRIT_MULT = 1.35;
-export const PLAGUEBEARER_BLIGHT_GUARD_SHRED = 12;
-
-function consumeOneStack(
-  statuses: readonly StatusInstance[],
-  id: StatusId,
-): { readonly statuses: StatusInstance[]; readonly consumed: StatusInstance | null } {
-  const idx = statuses.findIndex((s) => s.id === id);
-  if (idx === -1) return { statuses: [...statuses], consumed: null };
-  const target = statuses[idx]!;
-  if (target.stacks <= 1) {
-    return { statuses: statuses.filter((_, i) => i !== idx), consumed: target };
-  }
-  const copy = [...statuses];
-  copy[idx] = { ...target, stacks: target.stacks - 1 };
-  return { statuses: copy, consumed: target };
-}
-
-function computeDotRawAmount(
-  target: Combatant,
-  entry: StatusInstance,
-  enemyMaxHpRatioPerStack: number,
-  atkCapMultiplier: number,
-  fallbackFlatPerStack: number,
-): number {
-  if (entry.sourceRole === 'HERO' && target.role === 'PURSUER') {
-    const rawPct = Math.max(1, Math.round(target.maxHp * enemyMaxHpRatioPerStack * entry.stacks));
-    return entry.sourceAtk > 0
-      ? Math.min(Math.max(1, Math.round(entry.sourceAtk * atkCapMultiplier)), rawPct)
-      : rawPct;
-  }
-  const perStack = entry.flatDamagePerStack > 0 ? entry.flatDamagePerStack : fallbackFlatPerStack;
-  return Math.max(1, Math.round(perStack * entry.stacks));
-}
-
-function computeFusionBurstRaw(
-  target: Combatant,
-  sourceRole: CombatantRole,
-  sourceAtk: number,
-  enemyMaxHpRatio: number,
-  atkCapMultiplier: number,
-  playerFlatAmount: number,
-): number {
-  if (sourceRole === 'HERO' && target.role === 'PURSUER') {
-    const rawPct = Math.max(1, Math.round(target.maxHp * enemyMaxHpRatio));
-    return sourceAtk > 0
-      ? Math.min(Math.max(1, Math.round(sourceAtk * atkCapMultiplier)), rawPct)
-      : rawPct;
-  }
-  return playerFlatAmount;
-}
-
-function scaleIncomingDotForDefender(target: Combatant, dmg: number): number {
-  if (dmg <= 0) return 0;
-  if (hasSigil(target, 'covenant_crucible_2') && target.hp < target.maxHp * 0.5) {
-    return Math.max(1, Math.round(dmg * CRUCIBLE_LOW_HP_INCOMING_MULT));
-  }
-  return dmg;
-}
-
-function mitigateDotDamage(
-  target: Combatant,
-  rawDamage: number,
-  damageType: DamageType,
-  sourceRole: CombatantRole,
-  edictIds: readonly EdictId[],
-): number {
-  if (target.invulnerableTurns > 0 || rawDamage <= 0) return 0;
-  if (damageType === 'TRUE') {
-    return scaleIncomingDotForDefender(target, Math.max(1, Math.round(rawDamage)));
-  }
-  const effStat = computeEffectiveDefensiveStat(target, damageType, edictIds, sourceRole);
-  const mit = computeHyperbolicMitigation(effStat, 0, damageType, target.role);
-  return scaleIncomingDotForDefender(target, Math.max(1, Math.round(rawDamage * mit)));
-}
-
-function wakeSlumberIfDamaged(
-  unit: Combatant,
-  dealtDamage: boolean,
-): { readonly unit: Combatant; readonly woke: boolean } {
-  if (!dealtDamage || !hasStatus(unit, 'slumber')) return { unit, woke: false };
-  return {
-    unit: { ...unit, statuses: unit.statuses.filter((s) => s.id !== 'slumber') },
-    woke: true,
-  };
-}
-
-function buildDotStep(
-  kind: 'FUSION' | 'DOT',
-  id: StatusId,
-  damageType: DamageType,
-  targetAfter: Combatant,
-  fields?: Partial<DotTickStep>,
-): DotTickStep {
-  return {
-    kind, id, damageType,
-    shieldShredded: 0, shieldAbsorbed: 0, hpDamage: 0, totalDamage: 0,
-    tempoDelayApplied: 0, guardDamageDealt: 0, statusesApplied: [],
-    isImmune: false, isCritTick: false, wokeSlumber: false, triggeredLastRites: false,
-    targetHpAfter: targetAfter.hp, targetShieldAfter: targetAfter.shield, isLethal: targetAfter.hp <= 0,
-    ...fields,
-  };
-}
+const CRIMSON_RUPTURE_CRIT_CHANCE = 0.3;
+const CRIMSON_RUPTURE_CRIT_MULT = 1.35;
+const PLAGUEBEARER_BLIGHT_GUARD_SHRED = 12;
 
 export interface DotTickContext {
   readonly opponent?: Combatant | undefined;
@@ -244,6 +148,7 @@ export function resolveDotTick(
         continue;
       }
 
+      const shieldBeforeHellfire = working.shield;
       const shieldShredded = Math.round(working.shield * 0.5);
       working = { ...working, shield: Math.max(0, working.shield - shieldShredded) };
       totalShieldLost += shieldShredded;
@@ -263,6 +168,7 @@ export function resolveDotTick(
       steps.push(
         buildDotStep('FUSION', 'hellfire', 'TRUE', working, {
           shieldShredded,
+          shieldBroken: shieldBeforeHellfire > 0 && working.shield === 0,
           hpDamage: hit.hpDamage,
           totalDamage: hit.isImmune ? 0 : rawBurst,
           isImmune: hit.isImmune,
@@ -275,6 +181,7 @@ export function resolveDotTick(
         break;
       }
     } else if (match.id === 'plagueburst') {
+      const shieldBeforePlague = working.shield;
       const hadTorporBefore = hasStatus(working, 'torpor');
       const applied: StatusId[] = [];
       const dotRes = applyStatus(working, 'plagueburst', {
@@ -312,6 +219,7 @@ export function resolveDotTick(
       steps.push(
         buildDotStep('FUSION', 'plagueburst', 'TRUE', working, {
           shieldShredded: stunRes.shieldShredded,
+          shieldBroken: shieldBeforePlague > 0 && working.shield === 0,
           tempoDelayApplied: stunRes.tempoDelayApplied,
           statusesApplied: applied,
         }),
@@ -376,6 +284,8 @@ export function resolveDotTick(
       steps.push(
         buildDotStep('FUSION', 'brimstone', 'MAGIC', working, {
           shieldAbsorbed: hit.shieldAbsorbed,
+          silverBlock: hit.silverBlock,
+          shieldBroken: hit.shieldBroken,
           hpDamage: hit.hpDamage,
           totalDamage: hit.isImmune ? 0 : mitDmg,
           tempoDelayApplied: tempoDelay,
@@ -575,6 +485,8 @@ export function resolveDotTick(
       steps.push(
         buildDotStep('DOT', dotId, dmgTypeForStep, working, {
           shieldAbsorbed: hit.shieldAbsorbed,
+          silverBlock: hit.silverBlock,
+          shieldBroken: hit.shieldBroken,
           hpDamage: stepHpDamage,
           totalDamage: stepTotalDamage,
           guardDamageDealt: stepGuardDealt,

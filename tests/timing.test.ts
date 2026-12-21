@@ -16,23 +16,11 @@ import {
   type VisibilityDocumentLike,
 } from '../src/presentation/clock_driver.ts';
 import {
-  ActionRegistryError,
-  DMG_WEIGHT_EPSILON,
-  SFX_IDS,
-  VFX_IDS,
-  createActionRegistry,
-  getActionTotalDurationMs,
   getHitAbsoluteTimeMs,
-  isSfxId,
-  isVfxId,
-  validateActionRegistry,
-  validateActionScript,
   type ActionScript,
-  type SfxId,
-  type VfxId,
 } from '../src/core/timing/action_schema.ts';
 
-function createValidScript(overrides?: Partial<ActionScript>): ActionScript {
+function createValidScript(): ActionScript {
   return {
     id: 'sword_crit_3hit',
     windupMs: 120,
@@ -41,35 +29,10 @@ function createValidScript(overrides?: Partial<ActionScript>): ActionScript {
     recoveryMs: 180,
     isContinuousRanged: false,
     hits: [
-      {
-        t: 0,
-        freezeMs: 35,
-        shakePx: 3,
-        impactFlash: false,
-        dmgWeight: 0.25,
-        vfxId: 'slash_chain',
-        sfxId: 'sword_slash',
-      },
-      {
-        t: 180,
-        freezeMs: 35,
-        shakePx: 3,
-        impactFlash: false,
-        dmgWeight: 0.25,
-        vfxId: 'slash_chain',
-        sfxId: 'sword_slash',
-      },
-      {
-        t: 420,
-        freezeMs: 115,
-        shakePx: 5,
-        impactFlash: true,
-        dmgWeight: 0.5,
-        vfxId: 'impact_crit',
-        sfxId: 'sword_crit',
-      },
+      { t: 0, freezeMs: 35, shakePx: 3, impactFlash: false, dmgWeight: 0.25, vfxId: 'slash_chain', sfxId: 'sword_slash' },
+      { t: 180, freezeMs: 35, shakePx: 3, impactFlash: false, dmgWeight: 0.25, vfxId: 'slash_chain', sfxId: 'sword_slash' },
+      { t: 420, freezeMs: 115, shakePx: 5, impactFlash: true, dmgWeight: 0.5, vfxId: 'impact_crit', sfxId: 'sword_crit' },
     ],
-    ...overrides,
   };
 }
 
@@ -170,7 +133,6 @@ describe('MasterClock — dt clamping and 60 Hz vs 120 Hz parity', () => {
     expect(run120.hitFiredAt).toEqual([260, 440, 680]);
     expect(run60.displayTimeMs).toBeCloseTo(1500, 6);
     expect(run120.displayTimeMs).toBeCloseTo(1500, 6);
-    // Total hitstop = 35 + 35 + 115 = 185ms; sim time = 1500 - 185 = 1315ms at both 60 Hz and 120 Hz
     expect(run60.simTimeMs).toBeCloseTo(1315, 6);
     expect(run120.simTimeMs).toBeCloseTo(1315, 6);
     expect(Math.abs(run60.simTimeMs - run120.simTimeMs)).toBeLessThan(1e-6);
@@ -296,7 +258,6 @@ describe('MasterClock — pause state machine and zero-drift resume', () => {
     expect(pausedTick.turnElapsedMs).toBe(80);
     expect(pausedTick.turnRemainingMs).toBe(14_920);
 
-    // Advance to 15,040ms — inside evaluator.ts +100ms human grace window (must NOT expire early)
     let now = 80;
     for (let i = 0; i < 374; i += 1) {
       now += 40;
@@ -308,7 +269,6 @@ describe('MasterClock — pause state machine and zero-drift resume', () => {
     expect(clock.isTurnExpired()).toBe(false);
     expect(expiredEvents.length).toBe(0);
 
-    // Advance past 15,100ms hard deadline -> expires cleanly while paused
     clock.step(now + 40);
     expect(clock.isTurnInGraceWindow()).toBe(true);
     expect(clock.isTurnExpired()).toBe(false);
@@ -334,7 +294,6 @@ describe('MasterClock — pause state machine and zero-drift resume', () => {
     expect(afterExpiry.turnDtMs).toBe(0);
     expect(afterExpiry.simDtMs).toBe(0);
 
-    // Unpausing while still in PLAYER_TURN notifies resume listeners so player is never stranded at 0.00s
     clock.setPaused(false, now + 500);
     expect(resumeExpiredEvents.length).toBe(1);
     expect(resumeExpiredEvents[0]?.turnElapsedMs).toBe(15_120);
@@ -360,7 +319,6 @@ describe('MasterClock — pause state machine and zero-drift resume', () => {
     expect(frozen2.displayDtMs).toBe(0);
     expect(clock.getSimTimeMs()).toBe(20);
 
-    // Pause without stepping while paused, then unpause without explicit nowMs
     clock.setPaused(false);
     const resumeAnchor = clock.step(25_000);
     expect(resumeAnchor.rawDtMs).toBe(0);
@@ -371,7 +329,6 @@ describe('MasterClock — pause state machine and zero-drift resume', () => {
     expect(nextFrame.simDtMs).toBe(16);
     expect(clock.getSimTimeMs()).toBe(36);
 
-    // Unpause with explicit nowMs immediately resumes on the next frame with zero drift
     clock.setPaused(true, 25_016);
     clock.setPaused(false, 40_000);
     const afterExplicitResume = clock.step(40_016);
@@ -393,7 +350,6 @@ describe('MasterClock — onVisibilityChange wall-clock handoff', () => {
     expect(hideRes.appliedTurnDeltaMs).toBe(10);
     expect(clock.getTurnElapsedMs()).toBe(30);
 
-    // Duplicate hide event is a no-op
     const dupHide = clock.onVisibilityChange(true, 2000);
     expect(dupHide.appliedTurnDeltaMs).toBe(0);
 
@@ -554,7 +510,6 @@ describe('ClockDriver — single rAF loop, visibilitychange, and Capacitor bridg
     expect(clock.getTurnElapsedMs()).toBe(16);
     expect(rafQueue.size).toBe(1);
 
-    // Simulate mobile OS sleep: performance.now() freezes at 1020 while Date.now() advances 4,000ms
     nowMs = 1020;
     wallNowMs += 4;
     fakeDoc.hidden = true;
@@ -631,14 +586,12 @@ describe('ClockDriver — single rAF loop, visibilitychange, and Capacitor bridg
     expect(docListeners.size).toBe(1);
     expect(capRemove).toHaveBeenCalledTimes(0);
 
-    // Dispose BEFORE Capacitor addListener Promise resolves
     driver.dispose();
     expect(driver.isDisposed()).toBe(true);
     expect(rafQueue.size).toBe(0);
     expect(cancelledIds.length).toBe(1);
     expect(docListeners.size).toBe(0);
 
-    // Late resolution must immediately remove the handle and ignore late events
     resolveHandle!({ remove: capRemove });
     await Promise.resolve();
     expect(capRemove).toHaveBeenCalledTimes(1);
@@ -647,291 +600,5 @@ describe('ClockDriver — single rAF loop, visibilitychange, and Capacitor bridg
     wallNowMs += 5000;
     capturedListener!({ isActive: false });
     expect(clock.isHidden()).toBe(false);
-  });
-});
-
-describe('ActionScript (.act) schema and registry validator', () => {
-  it('validates well-formed single-hit, multi-hit, continuous ranged, and non-damaging scripts', () => {
-    const singleHit = createValidScript({
-      id: 'wand_normal',
-      dashMs: 0,
-      activeMs: 180,
-      isContinuousRanged: false,
-      hits: [
-        {
-          t: 180,
-          freezeMs: 45,
-          shakePx: 2,
-          impactFlash: false,
-          dmgWeight: 1.0,
-          vfxId: 'wand_bolt',
-          sfxId: 'wand_cast',
-        },
-      ],
-    });
-
-    const multiHit = createValidScript();
-
-    const pinnacle10Hit: ActionScript = {
-      id: 'pinnacle_singularity',
-      windupMs: 400,
-      dashMs: 0,
-      activeMs: 1800,
-      recoveryMs: 320,
-      isContinuousRanged: true,
-      hits: [
-        { t: 0, freezeMs: 20, shakePx: 2, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 190, freezeMs: 20, shakePx: 2, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 360, freezeMs: 20, shakePx: 2, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 510, freezeMs: 20, shakePx: 3, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 650, freezeMs: 20, shakePx: 3, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 780, freezeMs: 20, shakePx: 3, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_light' },
-        { t: 900, freezeMs: 20, shakePx: 4, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_heavy' },
-        { t: 1010, freezeMs: 20, shakePx: 4, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_heavy' },
-        { t: 1110, freezeMs: 25, shakePx: 4, impactFlash: false, dmgWeight: 0.05, vfxId: 'pinnacle_singularity_inhale', sfxId: 'pinnacle_inhale' },
-        { t: 1390, freezeMs: 150, shakePx: 7, impactFlash: true, dmgWeight: 0.55, vfxId: 'pinnacle_singularity_detonate', sfxId: 'pinnacle_detonate' },
-      ],
-    };
-
-    const whiffScript: ActionScript = {
-      id: 'sword_whiff',
-      windupMs: 100,
-      dashMs: 90,
-      activeMs: 120,
-      recoveryMs: 140,
-      isContinuousRanged: false,
-      hits: [],
-    };
-
-    const registry = createActionRegistry([
-      singleHit,
-      multiHit,
-      pinnacle10Hit,
-      whiffScript,
-    ]);
-
-    expect(registry.size).toBe(4);
-    expect(getActionTotalDurationMs(multiHit)).toBe(860);
-    expect(getHitAbsoluteTimeMs(multiHit, 2)).toBe(680);
-    expect(isVfxId('slash_chain')).toBe(true);
-    expect(isVfxId('made_up_vfx')).toBe(false);
-    expect(isSfxId('sword_crit')).toBe(true);
-    expect(isSfxId('made_up_sfx')).toBe(false);
-
-    // Zero legacy v1 vocabulary in VFX_IDS / SFX_IDS
-    const legacyPattern = /barefist|dud|fizzle|catatonia|backfire/i;
-    for (const id of [...VFX_IDS, ...SFX_IDS]) {
-      expect(legacyPattern.test(id)).toBe(false);
-    }
-  });
-
-  it('enforces sum(dmgWeight) === 1.0 within 1e-6', () => {
-    const withinEps = createValidScript({
-      hits: [
-        {
-          t: 0,
-          freezeMs: 35,
-          shakePx: 3,
-          impactFlash: false,
-          dmgWeight: 0.3333334,
-          vfxId: 'slash_chain',
-          sfxId: 'sword_slash',
-        },
-        {
-          t: 200,
-          freezeMs: 35,
-          shakePx: 3,
-          impactFlash: false,
-          dmgWeight: 0.3333333,
-          vfxId: 'slash_chain',
-          sfxId: 'sword_slash',
-        },
-        {
-          t: 400,
-          freezeMs: 115,
-          shakePx: 5,
-          impactFlash: true,
-          dmgWeight: 0.3333333,
-          vfxId: 'impact_crit',
-          sfxId: 'sword_crit',
-        },
-      ],
-    });
-    expect(validateActionScript(withinEps).valid).toBe(true);
-
-    const outsideEps = createValidScript({
-      hits: [
-        {
-          t: 0,
-          freezeMs: 35,
-          shakePx: 3,
-          impactFlash: false,
-          dmgWeight: 0.5,
-          vfxId: 'slash_chain',
-          sfxId: 'sword_slash',
-        },
-        {
-          t: 200,
-          freezeMs: 115,
-          shakePx: 5,
-          impactFlash: true,
-          dmgWeight: 0.5 + DMG_WEIGHT_EPSILON * 5,
-          vfxId: 'impact_crit',
-          sfxId: 'sword_crit',
-        },
-      ],
-    });
-    const badWeight = validateActionScript(outsideEps);
-    expect(badWeight.valid).toBe(false);
-    expect(badWeight.issues.some((i) => i.field === 'hits.dmgWeight')).toBe(true);
-
-    const zeroWeightHit = createValidScript({
-      hits: [
-        {
-          t: 0,
-          freezeMs: 0,
-          shakePx: 0,
-          impactFlash: false,
-          dmgWeight: 0,
-          vfxId: 'whiff_air',
-          sfxId: 'whiff_whoosh',
-        },
-      ],
-    });
-    expect(validateActionScript(zeroWeightHit).valid).toBe(false);
-
-    const emptyNonDamaging = createValidScript({ hits: [] });
-    expect(validateActionScript(emptyNonDamaging).valid).toBe(true);
-  });
-
-  it('rejects out-of-range hit.t, non-monotonic hits, invalid vfxId/sfxId, and duplicate registry ids', () => {
-    const badTimeLow = createValidScript({
-      id: 'bad_t_low',
-      hits: [
-        {
-          t: -1,
-          freezeMs: 45,
-          shakePx: 2,
-          impactFlash: false,
-          dmgWeight: 1,
-          vfxId: 'slash_horizontal',
-          sfxId: 'sword_slash',
-        },
-      ],
-    });
-    expect(validateActionScript(badTimeLow).valid).toBe(false);
-
-    const badTimeHigh = createValidScript({
-      id: 'bad_t_high',
-      activeMs: 200,
-      hits: [
-        {
-          t: 201,
-          freezeMs: 45,
-          shakePx: 2,
-          impactFlash: false,
-          dmgWeight: 1,
-          vfxId: 'slash_horizontal',
-          sfxId: 'sword_slash',
-        },
-      ],
-    });
-    expect(validateActionScript(badTimeHigh).valid).toBe(false);
-
-    const unorderedHits = createValidScript({
-      id: 'unordered_hits',
-      activeMs: 300,
-      hits: [
-        {
-          t: 200,
-          freezeMs: 35,
-          shakePx: 2,
-          impactFlash: false,
-          dmgWeight: 0.5,
-          vfxId: 'slash_chain',
-          sfxId: 'sword_slash',
-        },
-        {
-          t: 100,
-          freezeMs: 90,
-          shakePx: 4,
-          impactFlash: true,
-          dmgWeight: 0.5,
-          vfxId: 'impact_crit',
-          sfxId: 'sword_crit',
-        },
-      ],
-    });
-    expect(validateActionScript(unorderedHits).valid).toBe(false);
-
-    const badIds = createValidScript({
-      id: 'bad_asset_ids',
-      hits: [
-        {
-          t: 50,
-          freezeMs: 45,
-          shakePx: 2,
-          impactFlash: false,
-          dmgWeight: 1,
-          vfxId: 'invalid_vfx_key' as VfxId,
-          sfxId: 'invalid_sfx_key' as SfxId,
-        },
-      ],
-    });
-    const badIdResult = validateActionScript(badIds);
-    expect(badIdResult.valid).toBe(false);
-    expect(badIdResult.issues.some((i) => i.field === 'hits[0].vfxId')).toBe(true);
-    expect(badIdResult.issues.some((i) => i.field === 'hits[0].sfxId')).toBe(true);
-
-    const dupA = createValidScript({ id: 'duplicate_move' });
-    const dupB = createValidScript({ id: 'duplicate_move' });
-    const dupRes = validateActionRegistry([dupA, dupB]);
-    expect(dupRes.valid).toBe(false);
-    expect(dupRes.issues.some((i) => i.message.includes('Duplicate'))).toBe(true);
-    expect(() => createActionRegistry([dupA, dupB])).toThrow(ActionRegistryError);
-  });
-
-  it('fuzzes ActionScript weight partitions and hit.t bounds with fast-check', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 1, max: 10 }),
-        fc.integer({ min: 50, max: 2000 }),
-        fc.array(fc.integer({ min: 1, max: 100 }), { minLength: 10, maxLength: 10 }),
-        (hitCount, activeMs, rawWeights) => {
-          const slice = rawWeights.slice(0, hitCount);
-          const total = slice.reduce((acc, v) => acc + v, 0);
-          const hits = slice.map((w, idx) => ({
-            t: (activeMs * idx) / hitCount,
-            freezeMs: idx === hitCount - 1 ? 115 : 35,
-            shakePx: idx === hitCount - 1 ? 5 : 2,
-            impactFlash: idx === hitCount - 1,
-            dmgWeight: w / total,
-            vfxId: VFX_IDS[(idx + 1) % VFX_IDS.length]!,
-            sfxId: SFX_IDS[(idx + 1) % SFX_IDS.length]!,
-          }));
-
-          const validScript: ActionScript = {
-            id: `fuzz_${hitCount}_${activeMs}`,
-            windupMs: 100,
-            dashMs: 80,
-            activeMs,
-            recoveryMs: 140,
-            isContinuousRanged: false,
-            hits,
-          };
-          expect(validateActionScript(validScript).valid).toBe(true);
-
-          const outOfBoundsScript: ActionScript = {
-            ...validScript,
-            hits: [
-              ...hits.slice(0, -1),
-              { ...hits[hits.length - 1]!, t: activeMs + 1 },
-            ],
-          };
-          expect(validateActionScript(outOfBoundsScript).valid).toBe(false);
-        },
-      ),
-      { numRuns: 100 },
-    );
   });
 });

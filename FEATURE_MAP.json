@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
   "project": "Mathinik v2",
-  "specVersion": "v2.3",
+  "specVersion": "v2.4",
   "entry": "src/main.ts",
+  "baseStylesheet": "src/style.css",
   "routes": {
     "home": {
       "entry": "src/ui/pages/home_page.ts",
@@ -16,7 +17,7 @@
       "router": "src/ui/scene_router.ts",
       "styles": ["src/styles/tokens.css", "src/styles/layout.css", "src/styles/menus.css"],
       "status": "planned_pass_3a",
-      "description": "3-step Pre-Run Briefing for Class, Realm, Difficulty, and Edict selection."
+      "description": "3-step zero-prose Briefing with filterable Class roster, locked Shop Hybrid preview, animated 32-bit Realm thumbnails, and vertically stacked double-arrowhead Edicts."
     },
     "battle": {
       "entry": "src/ui/pages/battle_page.ts",
@@ -64,23 +65,45 @@
     }
   },
   "systems": {
+    "guardrails": {
+      "entry": "scripts/check-guardrails.mjs",
+      "modules": [
+        "scripts/check-guardrails.mjs",
+        "scripts/guardrail_rules.mjs",
+        "scripts/export-fsm-chart.mjs"
+      ],
+      "status": "implemented_pass_1e_2",
+      "description": "TypeScript AST boundary, API confinement, hygiene, and FSM chart parity checks."
+    },
     "storage": {
       "entry": "src/storage/save_service.ts",
-      "tests": "tests/save.test.ts",
-      "status": "implemented_pass_0",
-      "description": "Versioned IndexedDB mathinik_v2_db (profile and activeRun stores) with corruption backup and in-memory fallback."
+      "modules": [
+        "src/storage/save_service.ts",
+        "src/storage/save_schema.ts",
+        "src/storage/save_serializer.ts"
+      ],
+      "tests": [
+        "tests/save.test.ts",
+        "tests/save_resume.test.ts"
+      ],
+      "status": "implemented_pass_1e_2",
+      "description": "Versioned IndexedDB mathinik_v2_db with lossless ActiveRunRecord, lockedProblemSeed resume, corruption backup, and memory fallback."
     },
     "math": {
       "entry": "src/core/math/math_engine.ts",
       "modules": [
         "src/core/rng.ts",
         "src/core/types.ts",
+        "src/core/math/math_types.ts",
         "src/core/math/math_engine.ts",
         "src/core/math/sanitizer.ts",
         "src/core/math/evaluator.ts"
       ],
-      "tests": "tests/math.test.ts",
-      "status": "implemented_pass_1a"
+      "tests": [
+        "tests/math.test.ts",
+        "tests/math_evaluator.test.ts"
+      ],
+      "status": "implemented_pass_1e_2"
     },
     "timing": {
       "entry": "src/core/timing/master_clock.ts",
@@ -90,8 +113,11 @@
         "src/core/timing/action_schema.ts",
         "src/presentation/clock_driver.ts"
       ],
-      "tests": "tests/timing.test.ts",
-      "status": "implemented_pass_1b"
+      "tests": [
+        "tests/timing.test.ts",
+        "tests/action_schema.test.ts"
+      ],
+      "status": "implemented_pass_1e_2"
     },
     "combat": {
       "entry": "src/core/combat/combat_engine.ts",
@@ -102,6 +128,7 @@
         "src/core/combat/hit_gates.ts",
         "src/core/combat/damage.ts",
         "src/core/combat/statuses.ts",
+        "src/core/combat/dot_helpers.ts",
         "src/core/combat/dot_tick.ts",
         "src/core/combat/tempo.ts",
         "src/core/combat/enemy_ai.ts",
@@ -114,11 +141,13 @@
       "chart": "docs/battle_fsm.mmd",
       "tests": [
         "tests/combat.test.ts",
+        "tests/combat_statuses.test.ts",
+        "tests/combat_engine.test.ts",
         "tests/pass1e1_fixes.test.ts",
         "tests/covenants_runtime.test.ts",
         "tests/lone_sigils_runtime.test.ts"
       ],
-      "status": "implemented_pass_1e_1"
+      "status": "implemented_pass_1e_2"
     },
     "progression": {
       "entry": "src/core/progression/sigil_draft.ts",
@@ -167,6 +196,14 @@
       ],
       "status": "planned_pass_2c"
     },
+    "battlePresentation": {
+      "entry": "src/presentation/battle/choreographer.ts",
+      "modules": [
+        "src/presentation/battle/choreographer.ts",
+        "src/presentation/battle/battle_renderer.ts"
+      ],
+      "status": "planned_pass_2b"
+    },
     "audio": {
       "entry": "src/presentation/audio/audio_director.ts",
       "modules": [
@@ -174,6 +211,17 @@
         "src/presentation/audio/medieval_bgm.ts"
       ],
       "status": "planned_pass_2d"
+    },
+    "uiPrimitives": {
+      "entry": "src/ui/scene_router.ts",
+      "modules": [
+        "src/ui/scene_router.ts",
+        "src/ui/modals.ts",
+        "src/ui/timeline_flip.ts",
+        "src/ui/input_deck.ts"
+      ],
+      "styles": ["src/style.css"],
+      "status": "planned_pass_3a_3b"
     }
   },
   "userFlows": {
@@ -208,7 +256,10 @@
     "guardrails": "npm run check:guardrails",
     "fsmChart": "node scripts/export-fsm-chart.mjs --check",
     "balanceSim": "npm run sim:balance",
-    "visualQa": "npm run qa:visual"
+    "visualQa": {
+      "command": "npm run qa:visual",
+      "status": "planned_pass_4a"
+    }
   },
   "assets": {
     "fonts": [

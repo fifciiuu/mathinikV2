@@ -8,10 +8,10 @@ import type {
 import { sanitizeInput } from './sanitizer.ts';
 
 export const HUMAN_GRACE_SEC = 0.1;
-export const DEFAULT_CRIT_THRESHOLD = 0.7;
-export const IRON_INQUISITOR_CRIT_THRESHOLD = 0.82;
-export const DANGER_ZONE_RATIO = 0.1;
-export const SPARKS_WARNING_RATIO = 0.2;
+const DEFAULT_CRIT_THRESHOLD = 0.7;
+const IRON_INQUISITOR_CRIT_THRESHOLD = 0.82;
+const DANGER_ZONE_RATIO = 0.1;
+const SPARKS_WARNING_RATIO = 0.2;
 export const DECIMAL_EPSILON = 1e-9;
 export const CRIT_TEMPO_ADVANCE_RATIO = 0.3;
 
@@ -45,7 +45,7 @@ export function computeEffectiveCritThreshold(
   return Math.max(0.15, Math.min(0.95, widened));
 }
 
-export function isAnswerCorrect(
+function isAnswerCorrect(
   problem: MathProblem,
   parsedValue: number | null,
   isValid: boolean,

@@ -5,7 +5,8 @@ import {
   RELIC_IDS,
   WEAPON_IDS,
 } from '../src/core/combat/combat_types.ts';
-import { FUSION_PRIORITY_RECIPE, STATUS_DEFINITIONS } from '../src/core/combat/statuses.ts';
+import { FUSION_PRIORITY_RECIPE } from '../src/core/combat/dot_tick.ts';
+import { STATUS_DEFINITIONS } from '../src/core/combat/statuses.ts';
 import { SeededRng } from '../src/core/rng.ts';
 import { validateActionRegistry } from '../src/core/timing/action_schema.ts';
 import { ALL_EDICT_IDS } from '../src/core/types.ts';

@@ -1,139 +1,74 @@
-export const DB_NAME = 'mathinik_v2_db';
-export const SCHEMA_VERSION = 1 as const;
-export const PROFILE_STORE = 'profile' as const;
-export const ACTIVE_RUN_STORE = 'activeRun' as const;
-export const CURRENT_RECORD_KEY = 'current' as const;
+import {
+  ACTIVE_RUN_STORE,
+  BASE_CLASS_IDS,
+  CURRENT_RECORD_KEY,
+  DB_NAME,
+  PROFILE_STORE,
+  SCHEMA_VERSION,
+  createDefaultProfile,
+  createEmptyRealmStats,
+  isValidActiveRunRecord,
+  isValidProfileRecord,
+  type ActiveRunRecord,
+  type DifficultyId,
+  type LifetimeStats,
+  type LoadoutSnapshot,
+  type PendingDraftSnapshot,
+  type ProfileRecord,
+  type RealmId,
+  type RealmLedgerStats,
+  type RunCheckpointKind,
+  type SerializedCombatantSnapshot,
+  type SerializedStatusEntry,
+  type StoreName,
+  type UserSettings,
+} from './save_schema.ts';
+import {
+  deserializeOwnedSigils,
+  deserializeStatusEntry,
+  hydrateCombatantSnapshot,
+  resumeBattleStateFromActiveRun,
+  serializeBattleStateToActiveRun,
+  serializeCombatantSnapshot,
+  serializeOwnedSigils,
+  serializeStatusEntry,
+  type SerializeActiveRunInput,
+} from './save_serializer.ts';
 
-export type StoreName = typeof PROFILE_STORE | typeof ACTIVE_RUN_STORE;
-export type RealmId = 'OVERWORLD' | 'NETHERCORE';
-export type DifficultyId = 'EASY' | 'MEDIUM' | 'HARD' | 'NIGHTMARE';
-export type RunCheckpointKind =
-  | 'WAVE_VICTORY'
-  | 'CORRIDOR_ENTRY'
-  | 'TURN_BOUNDARY';
-
-export const BASE_CLASS_IDS = [
-  'vagrant_bladesman',
-  'flagellant_reaver',
-  'bastion_warden',
-  'aether_lancer',
-  'runefist_ascetic',
-  'cinder_apostate',
-  'sanguine_scribe',
-  'gallows_marksman',
-  'nightblade_calculist',
-  'blight_astrologer',
-] as const;
-
-export interface LoadoutSnapshot {
-  classId: string;
-  realm: RealmId;
-  difficulty: DifficultyId;
-  edictIds: string[];
-}
-
-export interface UserSettings {
-  master: number;
-  music: number;
-  sfx: number;
-  masterMuted: boolean;
-  musicMuted: boolean;
-  sfxMuted: boolean;
-  screenShake: boolean;
-  impactFlash: boolean;
-  particles: boolean;
-}
-
-export interface RealmLedgerStats {
-  runsStarted: number;
-  runsEscaped: number;
-  highestWave: number;
-  totalSolved: number;
-  totalCrits: number;
-  totalNormals: number;
-  totalGrazes: number;
-  totalWhiffs: number;
-  totalBacklashes: number;
-  bestCombo: number;
-  totalDamageDealt: number;
-  totalRunicGoldEarned: number;
-}
-
-export interface LifetimeStats {
-  overworld: RealmLedgerStats;
-  nethercore: RealmLedgerStats;
-}
-
-export interface ProfileRecord {
-  schemaVersion: typeof SCHEMA_VERSION;
-  username: string;
-  runicGold: number;
-  unlockedClassIds: string[];
-  seenIntroOverworld: boolean;
-  seenIntroNethercore: boolean;
-  seenBossIntros: Record<string, boolean>;
-  encounteredEnemies: string[];
-  vanquishedEnemies: string[];
-  lastLoadout: LoadoutSnapshot;
-  settings: UserSettings;
-  stats: LifetimeStats;
-}
-
-export interface SerializedStatusEntry {
-  id: string;
-  stacks: number;
-  remainingTurns: number;
-}
-
-export interface SerializedCombatantSnapshot {
-  id: string;
-  hp: number;
-  maxHp: number;
-  shield: number;
-  tempo: number;
-  guard: number;
-  guardStacks: number;
-  staggered: boolean;
-  agility: number;
-  combo: number;
-  activeWeaponSlot: 0 | 1;
-  consecutiveWeaponTurns: number;
-  ultimateCounter: number;
-  statuses: SerializedStatusEntry[];
-}
-
-export interface PendingDraftSnapshot {
-  sigilIds: string[];
-  remainingRedraws: number;
-  pendingRelicIds: string[] | null;
-}
-
-export interface ActiveRunRecord {
-  schemaVersion: typeof SCHEMA_VERSION;
-  checkpointKind: RunCheckpointKind;
-  savedAtMs: number;
-  realm: RealmId;
-  difficulty: DifficultyId;
-  classId: string;
-  edictIds: string[];
-  wave: number;
-  isEndless: boolean;
-  turnNumber: number;
-  rngState: number;
-  runicGoldEarned: number;
-  sigilIds: string[];
-  relicIds: string[];
-  remainingRedraws: number;
-  activeVerbs: {
-    rerolls: number;
-    skips: number;
-  };
-  lockedProblemSeed: number | null;
-  problemHistoryKeys: string[];
-  hero: SerializedCombatantSnapshot;
-  enemy: SerializedCombatantSnapshot | null;
-  pendingDraft: PendingDraftSnapshot | null;
-}
+export {
+  ACTIVE_RUN_STORE,
+  BASE_CLASS_IDS,
+  CURRENT_RECORD_KEY,
+  DB_NAME,
+  PROFILE_STORE,
+  SCHEMA_VERSION,
+  createDefaultProfile,
+  createEmptyRealmStats,
+  deserializeOwnedSigils,
+  deserializeStatusEntry,
+  hydrateCombatantSnapshot,
+  isValidActiveRunRecord,
+  isValidProfileRecord,
+  resumeBattleStateFromActiveRun,
+  serializeBattleStateToActiveRun,
+  serializeCombatantSnapshot,
+  serializeOwnedSigils,
+  serializeStatusEntry,
+  type ActiveRunRecord,
+  type DifficultyId,
+  type LifetimeStats,
+  type LoadoutSnapshot,
+  type PendingDraftSnapshot,
+  type ProfileRecord,
+  type RealmId,
+  type RealmLedgerStats,
+  type RunCheckpointKind,
+  type SerializeActiveRunInput,
+  type SerializedCombatantSnapshot,
+  type SerializedStatusEntry,
+  type StoreName,
+  type UserSettings,
+};
 
 export interface CorruptionBackupEnvelope {
   backedUpAtMs: number;
@@ -151,241 +86,6 @@ export interface StorageStatus {
 export interface SaveServiceOptions {
   idbFactory?: IDBFactory | null;
   now?: () => number;
-}
-
-const VALID_REALMS = new Set<string>(['OVERWORLD', 'NETHERCORE']);
-const VALID_DIFFICULTIES = new Set<string>(['EASY', 'MEDIUM', 'HARD', 'NIGHTMARE']);
-const VALID_CHECKPOINTS = new Set<string>([
-  'WAVE_VICTORY',
-  'CORRIDOR_ENTRY',
-  'TURN_BOUNDARY',
-]);
-
-export function createEmptyRealmStats(): RealmLedgerStats {
-  return {
-    runsStarted: 0,
-    runsEscaped: 0,
-    highestWave: 0,
-    totalSolved: 0,
-    totalCrits: 0,
-    totalNormals: 0,
-    totalGrazes: 0,
-    totalWhiffs: 0,
-    totalBacklashes: 0,
-    bestCombo: 0,
-    totalDamageDealt: 0,
-    totalRunicGoldEarned: 0,
-  };
-}
-
-export function createDefaultProfile(): ProfileRecord {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    username: 'Heretic',
-    runicGold: 0,
-    unlockedClassIds: [...BASE_CLASS_IDS],
-    seenIntroOverworld: false,
-    seenIntroNethercore: false,
-    seenBossIntros: {},
-    encounteredEnemies: [],
-    vanquishedEnemies: [],
-    lastLoadout: {
-      classId: 'vagrant_bladesman',
-      realm: 'OVERWORLD',
-      difficulty: 'MEDIUM',
-      edictIds: [],
-    },
-    settings: {
-      master: 0.8,
-      music: 0.6,
-      sfx: 0.85,
-      masterMuted: false,
-      musicMuted: false,
-      sfxMuted: false,
-      screenShake: true,
-      impactFlash: true,
-      particles: true,
-    },
-    stats: {
-      overworld: createEmptyRealmStats(),
-      nethercore: createEmptyRealmStats(),
-    },
-  };
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function isNonNegativeInt(v: unknown): v is number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
-}
-
-function isFiniteNonNegative(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
-}
-
-function isUnitFloat(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
-}
-
-function isStringArray(v: unknown): v is string[] {
-  return Array.isArray(v) && v.every((item) => typeof item === 'string');
-}
-
-function isBooleanRecord(v: unknown): v is Record<string, boolean> {
-  if (!isPlainObject(v)) return false;
-  return Object.values(v).every((item) => typeof item === 'boolean');
-}
-
-function isRealmLedgerStats(v: unknown): v is RealmLedgerStats {
-  if (!isPlainObject(v)) return false;
-  return (
-    isNonNegativeInt(v['runsStarted']) &&
-    isNonNegativeInt(v['runsEscaped']) &&
-    isNonNegativeInt(v['highestWave']) &&
-    isNonNegativeInt(v['totalSolved']) &&
-    isNonNegativeInt(v['totalCrits']) &&
-    isNonNegativeInt(v['totalNormals']) &&
-    isNonNegativeInt(v['totalGrazes']) &&
-    isNonNegativeInt(v['totalWhiffs']) &&
-    isNonNegativeInt(v['totalBacklashes']) &&
-    isNonNegativeInt(v['bestCombo']) &&
-    isNonNegativeInt(v['totalDamageDealt']) &&
-    isNonNegativeInt(v['totalRunicGoldEarned'])
-  );
-}
-
-export function isValidProfileRecord(v: unknown): v is ProfileRecord {
-  if (!isPlainObject(v)) return false;
-  if (v['schemaVersion'] !== SCHEMA_VERSION) return false;
-  if (typeof v['username'] !== 'string' || v['username'].trim().length === 0) return false;
-  if (!isNonNegativeInt(v['runicGold'])) return false;
-  if (!isStringArray(v['unlockedClassIds'])) return false;
-  if (typeof v['seenIntroOverworld'] !== 'boolean') return false;
-  if (typeof v['seenIntroNethercore'] !== 'boolean') return false;
-  if (!isBooleanRecord(v['seenBossIntros'])) return false;
-  if (!isStringArray(v['encounteredEnemies'])) return false;
-  if (!isStringArray(v['vanquishedEnemies'])) return false;
-
-  const loadout = v['lastLoadout'];
-  if (!isPlainObject(loadout)) return false;
-  if (typeof loadout['classId'] !== 'string' || loadout['classId'].length === 0) return false;
-  if (typeof loadout['realm'] !== 'string' || !VALID_REALMS.has(loadout['realm'])) return false;
-  if (
-    typeof loadout['difficulty'] !== 'string' ||
-    !VALID_DIFFICULTIES.has(loadout['difficulty'])
-  ) {
-    return false;
-  }
-  if (!isStringArray(loadout['edictIds'])) return false;
-
-  const settings = v['settings'];
-  if (!isPlainObject(settings)) return false;
-  if (
-    !isUnitFloat(settings['master']) ||
-    !isUnitFloat(settings['music']) ||
-    !isUnitFloat(settings['sfx']) ||
-    typeof settings['masterMuted'] !== 'boolean' ||
-    typeof settings['musicMuted'] !== 'boolean' ||
-    typeof settings['sfxMuted'] !== 'boolean' ||
-    typeof settings['screenShake'] !== 'boolean' ||
-    typeof settings['impactFlash'] !== 'boolean' ||
-    typeof settings['particles'] !== 'boolean'
-  ) {
-    return false;
-  }
-
-  const stats = v['stats'];
-  if (!isPlainObject(stats)) return false;
-  return isRealmLedgerStats(stats['overworld']) && isRealmLedgerStats(stats['nethercore']);
-}
-
-function isSerializedStatusEntry(v: unknown): v is SerializedStatusEntry {
-  if (!isPlainObject(v)) return false;
-  return (
-    typeof v['id'] === 'string' &&
-    v['id'].length > 0 &&
-    isNonNegativeInt(v['stacks']) &&
-    isNonNegativeInt(v['remainingTurns'])
-  );
-}
-
-function isSerializedCombatantSnapshot(v: unknown): v is SerializedCombatantSnapshot {
-  if (!isPlainObject(v)) return false;
-  if (typeof v['id'] !== 'string' || v['id'].length === 0) return false;
-  if (!isNonNegativeInt(v['hp'])) return false;
-  if (!isNonNegativeInt(v['maxHp']) || v['maxHp'] < 1) return false;
-  if (!isNonNegativeInt(v['shield'])) return false;
-  if (!isFiniteNonNegative(v['tempo'])) return false;
-  if (!isNonNegativeInt(v['guard'])) return false;
-  if (!isNonNegativeInt(v['guardStacks'])) return false;
-  if (typeof v['staggered'] !== 'boolean') return false;
-  if (!isNonNegativeInt(v['agility'])) return false;
-  if (!isNonNegativeInt(v['combo'])) return false;
-  if (v['activeWeaponSlot'] !== 0 && v['activeWeaponSlot'] !== 1) return false;
-  if (!isNonNegativeInt(v['consecutiveWeaponTurns'])) return false;
-  if (!isNonNegativeInt(v['ultimateCounter'])) return false;
-  if (!Array.isArray(v['statuses']) || !v['statuses'].every(isSerializedStatusEntry)) {
-    return false;
-  }
-  return true;
-}
-
-function isPendingDraftSnapshot(v: unknown): v is PendingDraftSnapshot {
-  if (!isPlainObject(v)) return false;
-  if (!isStringArray(v['sigilIds'])) return false;
-  if (!isNonNegativeInt(v['remainingRedraws'])) return false;
-  const relics = v['pendingRelicIds'];
-  if (relics !== null && !isStringArray(relics)) return false;
-  return true;
-}
-
-export function isValidActiveRunRecord(v: unknown): v is ActiveRunRecord {
-  if (!isPlainObject(v)) return false;
-  if (v['schemaVersion'] !== SCHEMA_VERSION) return false;
-  if (
-    typeof v['checkpointKind'] !== 'string' ||
-    !VALID_CHECKPOINTS.has(v['checkpointKind'])
-  ) {
-    return false;
-  }
-  if (!isFiniteNonNegative(v['savedAtMs'])) return false;
-  if (typeof v['realm'] !== 'string' || !VALID_REALMS.has(v['realm'])) return false;
-  if (
-    typeof v['difficulty'] !== 'string' ||
-    !VALID_DIFFICULTIES.has(v['difficulty'])
-  ) {
-    return false;
-  }
-  if (typeof v['classId'] !== 'string' || v['classId'].length === 0) return false;
-  if (!isStringArray(v['edictIds'])) return false;
-  if (!isNonNegativeInt(v['wave']) || v['wave'] < 1) return false;
-  if (typeof v['isEndless'] !== 'boolean') return false;
-  if (!isNonNegativeInt(v['turnNumber'])) return false;
-  if (typeof v['rngState'] !== 'number' || !Number.isFinite(v['rngState'])) return false;
-  if (!isNonNegativeInt(v['runicGoldEarned'])) return false;
-  if (!isStringArray(v['sigilIds'])) return false;
-  if (!isStringArray(v['relicIds'])) return false;
-  if (!isNonNegativeInt(v['remainingRedraws'])) return false;
-
-  const verbs = v['activeVerbs'];
-  if (!isPlainObject(verbs)) return false;
-  if (!isNonNegativeInt(verbs['rerolls']) || !isNonNegativeInt(verbs['skips'])) {
-    return false;
-  }
-
-  const seed = v['lockedProblemSeed'];
-  if (seed !== null && (typeof seed !== 'number' || !Number.isFinite(seed))) {
-    return false;
-  }
-  if (!isStringArray(v['problemHistoryKeys'])) return false;
-  if (!isSerializedCombatantSnapshot(v['hero'])) return false;
-  if (v['enemy'] !== null && !isSerializedCombatantSnapshot(v['enemy'])) return false;
-  if (v['pendingDraft'] !== null && !isPendingDraftSnapshot(v['pendingDraft'])) {
-    return false;
-  }
-  return true;
 }
 
 function cloneRecord<T>(value: T): T {

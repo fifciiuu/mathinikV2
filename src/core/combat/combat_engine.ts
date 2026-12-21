@@ -16,6 +16,7 @@ import type {
   Combatant,
   DispatchResult,
 } from './combat_types.ts';
+import { resolveDotTick } from './dot_tick.ts';
 import { assertTransition } from './fsm.ts';
 import { commitHitGateOnState, emitRemainingCinematicEvents } from './hit_gates.ts';
 import { hasCompletedCovenant, hasSigil } from './sigil_hooks.ts';
@@ -23,7 +24,6 @@ import {
   consumeTurnSkipHardCc,
   decayTurnEndStatuses,
   hasStatus,
-  resolveDotTick,
 } from './statuses.ts';
 import {
   computePostTurnTempo,
@@ -44,8 +44,10 @@ export {
   createBattleState,
   createCombatant,
   prepareCombatantsForWave,
+  regenerateLockedProblem,
   type CreateBattleStateOptions,
   type CreateCombatantOptions,
+  type LockedProblemSeedInput,
 } from './combat_factory.ts';
 export {
   DEFAULT_DODGE_CAP,
@@ -73,19 +75,21 @@ function rollTurnProblem(
   rng: SeededRng,
   actor: Combatant,
   opponentChargingUltimate: boolean,
-): { readonly problem: MathProblem; readonly history: readonly string[] } {
+  historyOverride?: readonly string[],
+): { readonly problem: MathProblem; readonly lockedProblemSeed: number } {
+  const lockedProblemSeed = rng.getState();
   const problem = generateProblem({
     realm: state.realm,
     difficulty: state.difficulty,
     rng,
     edictIds: state.edictIds,
-    historyBuffer: state.problemHistory,
+    historyBuffer: historyOverride ?? state.problemHistory,
     previousTurnWasHeresy: state.previousTurnWasHeresy,
     forceUltimateHeresy: opponentChargingUltimate,
     extraHeresyChance: actor.extraHeresyChance,
     archHeresyChance: actor.archHeresyChance,
   });
-  return { problem, history: appendProblemHistory(state.problemHistory, problem.dedupKey) };
+  return { problem, lockedProblemSeed };
 }
 
 function assignUnits(
@@ -120,6 +124,7 @@ function applyNextWaveTransition(
     consecutiveActorTurns: 0,
     queuedBonusTurnActorId: null,
     activeProblem: null,
+    lockedProblemSeed: null,
     pendingResolution: null,
     outcome: 'ONGOING',
   };
@@ -309,8 +314,22 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
         rng,
         queuedBonusTurnActorId: queuedBonus,
       });
+      let enemyEnteringCinematic = activeAfter;
+      if (pending.resolution.kind === 'ENEMY_ULTIMATE_CHARGE') {
+        enemyEnteringCinematic = {
+          ...activeAfter,
+          chargingUltimate: true,
+          ultimateCounter: pending.resolvedEnemy.ultimateCounter,
+        };
+        events.push({
+          type: 'ULTIMATE_CHARGE_STARTED',
+          actorId: activeAfter.id,
+          ultimateMoveId: activeAfter.ultimateMove?.id ?? null,
+          ultimateMoveName: activeAfter.ultimateMove?.name ?? null,
+        });
+      }
       events.push({ type: 'TURN_PRECOMPUTED', resolution: pending.resolution });
-      return finishDotPhase('ACTION_CINEMATIC', activeAfter, {
+      return finishDotPhase('ACTION_CINEMATIC', enemyEnteringCinematic, {
         queuedBonusTurnActorId: queuedBonus,
         pendingResolution: pending,
       });
@@ -366,7 +385,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           phase: nextPhase,
           rngState: rng.getState(),
           activeProblem: rolled.problem,
-          problemHistory: rolled.history,
+          lockedProblemSeed: rolled.lockedProblemSeed,
         },
         events,
       };
@@ -380,7 +399,10 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       const isPlayerSlot = state.activeActorId !== state.enemy.id;
       const actor = { ...(isPlayerSlot ? state.player : state.enemy), rerolledThisTurn: true };
       const opponent = isPlayerSlot ? state.enemy : state.player;
-      const rolled = rollTurnProblem(state, rng, actor, opponent.chargingUltimate);
+      const nextHistory = state.activeProblem
+        ? appendProblemHistory(state.problemHistory, state.activeProblem.dedupKey)
+        : state.problemHistory;
+      const rolled = rollTurnProblem(state, rng, actor, opponent.chargingUltimate, nextHistory);
       const remainingRerolls = state.activeVerbs.rerolls - 1;
       events.push({ type: 'REROLL_USED', actorId: actor.id, remainingRerolls, problem: rolled.problem });
       return {
@@ -389,7 +411,8 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           ...assignUnits(isPlayerSlot, actor, opponent),
           rngState: rng.getState(),
           activeProblem: rolled.problem,
-          problemHistory: rolled.history,
+          lockedProblemSeed: rolled.lockedProblemSeed,
+          problemHistory: nextHistory,
           activeVerbs: { ...state.activeVerbs, rerolls: remainingRerolls },
         },
         events,
@@ -413,7 +436,6 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       if (!problem) {
         const rolled = rollTurnProblem(state, rng, actor, target.chargingUltimate);
         problem = rolled.problem;
-        history = rolled.history;
       }
 
       const extraCritWindow = actor.extraCritWindow;
@@ -448,12 +470,8 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           !actor.haltingSealUsed
         ) {
           const actorSealed: Combatant = { ...actor, haltingSealUsed: true };
-          const fresh = rollTurnProblem(
-            { ...state, problemHistory: history },
-            rng,
-            actorSealed,
-            target.chargingUltimate,
-          );
+          const nextHistory = appendProblemHistory(history, problem.dedupKey);
+          const fresh = rollTurnProblem(state, rng, actorSealed, target.chargingUltimate, nextHistory);
           events.push({ type: 'HALTING_SEAL_TRIGGERED', actorId: actor.id, problem: fresh.problem });
           return {
             nextState: {
@@ -461,7 +479,8 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
               ...assignUnits(isPlayerSlot, actorSealed, target),
               rngState: rng.getState(),
               activeProblem: fresh.problem,
-              problemHistory: fresh.history,
+              lockedProblemSeed: fresh.lockedProblemSeed,
+              problemHistory: nextHistory,
             },
             events,
           };
@@ -514,7 +533,8 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           phase: nextPhase,
           rngState: rng.getState(),
           activeProblem: problem,
-          problemHistory: history,
+          lockedProblemSeed: null,
+          problemHistory: appendProblemHistory(history, problem.dedupKey),
           previousTurnWasHeresy: problem.heresyTier !== 'NONE',
           activeVerbs: { ...state.activeVerbs, skips: remainingSkips },
           pendingResolution: pending,

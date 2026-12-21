@@ -12,22 +12,7 @@ import {
   type StatusInstance,
 } from './combat_types.ts';
 import { applyShieldGain } from './damage.ts';
-import {
-  DOT_TICK_EXECUTION_ORDER,
-  FUSION_PRIORITY_RECIPE,
-  resolveDotTick,
-  type DotTickContext,
-  type DotTickOutcome,
-} from './dot_tick.ts';
 import { cleanseDebuffsOnUnit, hasDotCovenantForStatus } from './sigil_hooks.ts';
-
-export {
-  DOT_TICK_EXECUTION_ORDER,
-  FUSION_PRIORITY_RECIPE,
-  resolveDotTick,
-  type DotTickContext,
-  type DotTickOutcome,
-};
 
 export type StatusCategory = 'BASE_DOT' | 'FUSION' | 'HARD_CC' | 'DEBUFF' | 'CRIT_BUFF';
 export type StatusDecayPhase = 'DOT_TICK' | 'TURN_END' | 'ON_SKIP' | 'INSTANT';
@@ -90,8 +75,8 @@ export const STATUS_DEFINITIONS: Readonly<Record<StatusId, StatusDefinition>> = 
   pierce: defineStatus('pierce', 'Pierce', 'CRIT_BUFF', 5, 1, 1, 'TURN_END'),
 };
 
-export const PLAYER_HARD_CC_COOLDOWN_TURNS = 3;
-export const AEGIS_PROC_SHIELD = 10;
+const PLAYER_HARD_CC_COOLDOWN_TURNS = 3;
+const AEGIS_PROC_SHIELD = 10;
 
 const CRIT_BUFF_SET: ReadonlySet<string> = new Set<string>(CRIT_BUFF_IDS);
 
@@ -281,16 +266,6 @@ export function applyStatus(
     updated = applyShieldGain(updated, AEGIS_PROC_SHIELD, options?.edictIds ?? []).unit;
   }
   return makeApplyResult(updated, id);
-}
-
-export function applyHardCcBatch(
-  unit: Combatant,
-  ccIds: readonly HardCcId[],
-  options?: StatusApplyOptions,
-): StatusApplyResult {
-  if (ccIds.length === 0) return makeApplyResult(unit, null);
-  const hasTorpor = ccIds.includes('torpor') || (ccIds.includes('stun') && ccIds.includes('slumber'));
-  return applyStatus(unit, hasTorpor ? 'torpor' : ccIds[0]!, options);
 }
 
 export function cleanseDebuffs(

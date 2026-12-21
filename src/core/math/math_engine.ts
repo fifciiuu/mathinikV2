@@ -13,7 +13,7 @@ import type {
 } from '../types.ts';
 
 export const PROBLEM_HISTORY_LIMIT = 24;
-export const MAX_DEDUP_CANDIDATES = 20;
+const MAX_DEDUP_CANDIDATES = 20;
 
 export const OVERWORLD_BASE_TIME_SEC = 15;
 export const OVERWORLD_HERESY_TIME_SEC = 20;

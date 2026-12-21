@@ -5,7 +5,8 @@ import {
   dispatch,
 } from '../src/core/combat/combat_engine.ts';
 import type { Combatant } from '../src/core/combat/combat_types.ts';
-import { applyStatus, resolveDotTick } from '../src/core/combat/statuses.ts';
+import { resolveDotTick } from '../src/core/combat/dot_tick.ts';
+import { applyStatus } from '../src/core/combat/statuses.ts';
 import { getBaseTempoInterval, predictTimeline } from '../src/core/combat/tempo.ts';
 import {
   BASE_REDRAWS_PER_RUN,

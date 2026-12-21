@@ -8,6 +8,8 @@ import {
   computeEffectiveCritThreshold,
   getHeresyMultiplier,
 } from '../math/evaluator.ts';
+import { generateProblem } from '../math/math_engine.ts';
+import { SeededRng } from '../rng.ts';
 import type { DifficultyId, EdictId, EvalResult, MathProblem, RealmId } from '../types.ts';
 import type {
   ActiveVerbsState,
@@ -83,6 +85,7 @@ export interface CreateCombatantOptions {
   readonly lifestealRatio?: number | undefined;
   readonly reflectRatio?: number | undefined;
   readonly lastRitesCharges?: number | undefined;
+  readonly lastRitesSpent?: boolean | undefined;
   readonly lastRitesHealRatio?: number | undefined;
   readonly invulnerableTurns?: number | undefined;
   readonly movePool?: readonly EnemyMove[] | undefined;
@@ -188,6 +191,7 @@ export function createCombatant(opts: CreateCombatantOptions): Combatant {
     lifestealRatio: Math.max(0, opts.lifestealRatio ?? sigilAgg.lifestealRatio),
     reflectRatio: Math.max(0, opts.reflectRatio ?? 0),
     lastRitesCharges: Math.max(0, opts.lastRitesCharges ?? 0),
+    lastRitesSpent: opts.lastRitesSpent ?? false,
     lastRitesHealRatio: Math.max(0.05, Math.min(1, opts.lastRitesHealRatio ?? 0.2)),
     crownUsed: false,
     haltingSealUsed: false,
@@ -300,45 +304,107 @@ export function prepareCombatantsForWave(
   return { player: hero, enemy };
 }
 
+export interface LockedProblemSeedInput {
+  readonly realm: RealmId;
+  readonly difficulty: DifficultyId;
+  readonly edictIds: readonly EdictId[];
+  readonly problemHistory: readonly string[];
+  readonly previousTurnWasHeresy: boolean;
+  readonly lockedProblemSeed: number;
+  readonly actor: Combatant;
+  readonly opponentChargingUltimate: boolean;
+}
+
+export function regenerateLockedProblem(input: LockedProblemSeedInput): MathProblem {
+  return generateProblem({
+    realm: input.realm,
+    difficulty: input.difficulty,
+    rng: new SeededRng(input.lockedProblemSeed),
+    edictIds: input.edictIds,
+    historyBuffer: input.problemHistory,
+    previousTurnWasHeresy: input.previousTurnWasHeresy,
+    forceUltimateHeresy: input.opponentChargingUltimate,
+    extraHeresyChance: input.actor.extraHeresyChance,
+    archHeresyChance: input.actor.archHeresyChance,
+  });
+}
+
 export interface CreateBattleStateOptions {
   readonly phase?: BattlePhase | undefined;
   readonly realm?: RealmId | undefined;
   readonly difficulty?: DifficultyId | undefined;
   readonly wave?: number | undefined;
   readonly isEndless?: boolean | undefined;
+  readonly turnNumber?: number | undefined;
   readonly rngSeed?: number | undefined;
   readonly edictIds?: readonly EdictId[] | undefined;
   readonly player: Combatant;
   readonly enemy: Combatant;
+  readonly activeActorId?: string | null | undefined;
+  readonly lastActorId?: string | null | undefined;
+  readonly consecutiveActorTurns?: number | undefined;
+  readonly queuedBonusTurnActorId?: string | null | undefined;
+  readonly problemHistory?: readonly string[] | undefined;
+  readonly previousTurnWasHeresy?: boolean | undefined;
+  readonly lockedProblemSeed?: number | null | undefined;
+  readonly activeProblem?: MathProblem | null | undefined;
   readonly activeVerbs?: ActiveVerbsState | undefined;
   readonly applyWaveStartHooks?: boolean | undefined;
 }
 
 export function createBattleState(opts: CreateBattleStateOptions): BattleState {
   const edictIds = opts.edictIds ?? [];
+  const phase: BattlePhase = opts.phase ?? 'INTRO';
+  const realm: RealmId = opts.realm ?? 'OVERWORLD';
+  const difficulty: DifficultyId = opts.difficulty ?? 'MEDIUM';
   const prepared =
     opts.applyWaveStartHooks === false
       ? { player: opts.player, enemy: opts.enemy }
       : prepareCombatantsForWave(opts.player, opts.enemy, edictIds, { resetWaveShield: false });
+  const problemHistory = opts.problemHistory ?? [];
+  const previousTurnWasHeresy = opts.previousTurnWasHeresy ?? false;
+  const activeActorId = opts.activeActorId ?? null;
+  const lockedProblemSeed =
+    opts.lockedProblemSeed !== undefined && opts.lockedProblemSeed !== null
+      ? opts.lockedProblemSeed >>> 0
+      : null;
+
+  let activeProblem: MathProblem | null = opts.activeProblem ?? null;
+  if (activeProblem === null && phase === 'PLAYER_TURN' && lockedProblemSeed !== null) {
+    const isPlayerSlot = activeActorId !== prepared.enemy.id;
+    const actor = isPlayerSlot ? prepared.player : prepared.enemy;
+    const opponent = isPlayerSlot ? prepared.enemy : prepared.player;
+    activeProblem = regenerateLockedProblem({
+      realm,
+      difficulty,
+      edictIds,
+      problemHistory,
+      previousTurnWasHeresy,
+      lockedProblemSeed,
+      actor,
+      opponentChargingUltimate: opponent.chargingUltimate,
+    });
+  }
 
   return {
-    phase: opts.phase ?? 'INTRO',
-    realm: opts.realm ?? 'OVERWORLD',
-    difficulty: opts.difficulty ?? 'MEDIUM',
+    phase,
+    realm,
+    difficulty,
     wave: Math.max(1, Math.round(opts.wave ?? 1)),
     isEndless: opts.isEndless ?? false,
-    turnNumber: 0,
+    turnNumber: Math.max(0, Math.round(opts.turnNumber ?? 0)),
     rngState: (opts.rngSeed ?? 0x1a2b3c4d) >>> 0,
     edictIds,
     player: prepared.player,
     enemy: prepared.enemy,
-    activeActorId: null,
-    lastActorId: null,
-    consecutiveActorTurns: 0,
-    queuedBonusTurnActorId: null,
-    activeProblem: null,
-    problemHistory: [],
-    previousTurnWasHeresy: false,
+    activeActorId,
+    lastActorId: opts.lastActorId ?? null,
+    consecutiveActorTurns: Math.max(0, Math.round(opts.consecutiveActorTurns ?? 0)),
+    queuedBonusTurnActorId: opts.queuedBonusTurnActorId ?? null,
+    activeProblem,
+    lockedProblemSeed,
+    problemHistory,
+    previousTurnWasHeresy,
     activeVerbs: opts.activeVerbs ?? { rerolls: 1, skips: 1 },
     pendingResolution: null,
     lastTurnResolution: null,

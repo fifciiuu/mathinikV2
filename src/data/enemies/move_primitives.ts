@@ -197,7 +197,7 @@ const PINNACLE_ULTIMATE_SCRIPT: ActionScript = {
     { t: 960, freezeMs: 0, shakePx: 3, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_heavy' },
     { t: 1065, freezeMs: 0, shakePx: 4, impactFlash: false, dmgWeight: 0.05, vfxId: 'boss_ultimate_strike', sfxId: 'impact_heavy' },
     { t: 1170, freezeMs: 0, shakePx: 4, impactFlash: false, dmgWeight: 0.05, vfxId: 'pinnacle_singularity_inhale', sfxId: 'pinnacle_inhale' },
-    { t: 1580, freezeMs: 150, shakePx: 7, impactFlash: true, dmgWeight: 0.55, vfxId: 'pinnacle_singularity_detonate', sfxId: 'pinnacle_detonate' },
+    { t: 1450, freezeMs: 150, shakePx: 7, impactFlash: true, dmgWeight: 0.55, vfxId: 'pinnacle_singularity_detonate', sfxId: 'pinnacle_detonate' },
   ],
 };
 

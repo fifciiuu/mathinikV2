@@ -118,8 +118,9 @@ export function applySingleHitDamage(
     }
   }
 
-  const silverBlock = cleanDmg > 0 && hpDamage === 0 && shieldAbsorbed > 0;
+  const fullShieldAbsorb = cleanDmg > 0 && hpDamage === 0 && shieldAbsorbed > 0;
   const shieldBroken = target.shield > 0 && nextShield === 0;
+  const silverBlock = fullShieldAbsorb && !shieldBroken;
   const rawNextHp = Math.max(0, target.hp - hpDamage);
   const droppedToZero = target.hp > 0 && rawNextHp === 0;
 
@@ -134,6 +135,7 @@ export function applySingleHitDamage(
         hp: revivedHp,
         shield: nextShield,
         lastRitesCharges: target.lastRitesCharges - 1,
+        lastRitesSpent: true,
       },
       shieldAbsorbed,
       hpDamage,
@@ -146,7 +148,7 @@ export function applySingleHitDamage(
   }
 
   let nextUnit: Combatant = { ...target, hp: rawNextHp, shield: nextShield };
-  if (silverBlock && hasCompletedCovenant(nextUnit, 'lantern')) {
+  if (fullShieldAbsorb && hasCompletedCovenant(nextUnit, 'lantern')) {
     nextUnit = cleanseDebuffsOnUnit(nextUnit, 1).unit;
   }
 
@@ -281,13 +283,14 @@ export function foldExtraHitIntoLastGate(
   const totalDmg = last.damage + addedDmg;
   const totalShield = last.shieldAbsorbed + hit.shieldAbsorbed;
   const totalHp = last.hpDamage + hit.hpDamage;
+  const nextShieldBroken = last.shieldBroken || hit.shieldBroken;
   copy[copy.length - 1] = {
     ...last,
     damage: totalDmg,
     shieldAbsorbed: totalShield,
     hpDamage: totalHp,
-    silverBlock: totalDmg > 0 && totalHp === 0 && totalShield > 0,
-    shieldBroken: last.shieldBroken || hit.shieldBroken,
+    silverBlock: totalDmg > 0 && totalHp === 0 && totalShield > 0 && !nextShieldBroken,
+    shieldBroken: nextShieldBroken,
     isImmune: last.isImmune && hit.isImmune,
     triggeredLastRites: last.triggeredLastRites || hit.triggeredLastRites,
     targetHpAfter: hit.unit.hp,
@@ -397,6 +400,7 @@ export function commitHitGateOnState(
         ultimateCounter: resolvedTarget.ultimateCounter,
         bulwarkPrimed: resolvedTarget.bulwarkPrimed,
         lastRitesCharges: resolvedTarget.lastRitesCharges,
+        lastRitesSpent: resolvedTarget.lastRitesSpent,
         goldenWardHits: resolvedTarget.goldenWardHits,
         cinderVesselStored: resolvedTarget.cinderVesselStored,
         crucibleUsed: resolvedTarget.crucibleUsed,
@@ -409,6 +413,7 @@ export function commitHitGateOnState(
         lastRitesCharges: gate.triggeredLastRites
           ? Math.max(0, targetBefore.lastRitesCharges - 1)
           : targetBefore.lastRitesCharges,
+        lastRitesSpent: gate.triggeredLastRites ? true : targetBefore.lastRitesSpent,
         goldenWardHits:
           gate.isImmune && targetBefore.invulnerableTurns <= 0
             ? Math.max(0, targetBefore.goldenWardHits - 1)
@@ -422,6 +427,7 @@ export function commitHitGateOnState(
           hp: resolvedActor.hp,
           shield: resolvedActor.shield,
           lastRitesCharges: resolvedActor.lastRitesCharges,
+          lastRitesSpent: resolvedActor.lastRitesSpent,
           goldenWardHits: resolvedActor.goldenWardHits,
           cinderVesselStored: resolvedActor.cinderVesselStored,
           crucibleUsed: resolvedActor.crucibleUsed,
