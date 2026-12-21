@@ -1,12 +1,27 @@
 import type { SeededRng } from '../rng.ts';
 import type { EdictId } from '../types.ts';
+import {
+  DEFAULT_DODGE_CAP,
+  EMPTY_CRIT_ROLL,
+  MAX_AGILITY_PIPS,
+  QUICKSILVER_SPUR_DODGE_CAP,
+  applyMilestoneGuardDamage,
+  buildTurnResolution,
+  checkCrownOfStolenHours,
+  checkCrucibleCovenant,
+  clampAgilityPips,
+  computeDodgeChance,
+  resolveDodgeReactions,
+  resolveHybridWeaponSwap,
+  rollAgilityDodge,
+  type DodgeReactionOutcome,
+  type GuardDamageOutcome,
+  type WeaponSwapOutcome,
+} from './combat_reactions.ts';
 import type {
   Combatant,
-  CritBuffRollResult,
   PendingTurnEnvelope,
   StatusId,
-  TurnResolution,
-  TurnResolutionKind,
 } from './combat_types.ts';
 import {
   applyHealingOrSiphon,
@@ -22,8 +37,8 @@ import {
   DESPERATION_LIFESTEAL_RATIO,
   ENEMY_BACKLASH_TEMPO_MULT,
   planEnemyTurn,
-  resetUltimateOnGuardBreak,
 } from './enemy_ai.ts';
+import { recordCinderVesselIntake } from './sigil_hooks.ts';
 import {
   applyStatus,
   decayTurnEndStatuses,
@@ -33,256 +48,27 @@ import {
 } from './statuses.ts';
 import {
   computePostTurnTempo,
-  getBaseTempoInterval,
   syncUnitTempoForLiveSpd,
 } from './tempo.ts';
 
-export const EMPTY_CRIT_ROLL: CritBuffRollResult = {
-  attempted: false,
-  chance: 0,
-  succeeded: false,
-  appliedBuffs: [],
+export {
+  DEFAULT_DODGE_CAP,
+  EMPTY_CRIT_ROLL,
+  MAX_AGILITY_PIPS,
+  QUICKSILVER_SPUR_DODGE_CAP,
+  applyMilestoneGuardDamage,
+  buildTurnResolution,
+  checkCrownOfStolenHours,
+  checkCrucibleCovenant,
+  clampAgilityPips,
+  computeDodgeChance,
+  resolveDodgeReactions,
+  resolveHybridWeaponSwap,
+  rollAgilityDodge,
+  type DodgeReactionOutcome,
+  type GuardDamageOutcome,
+  type WeaponSwapOutcome,
 };
-
-export const MAX_AGILITY_PIPS = 10;
-export const DEFAULT_DODGE_CAP = 0.55;
-export const QUICKSILVER_SPUR_DODGE_CAP = 0.65;
-
-export function clampAgilityPips(pips: number): number {
-  if (!Number.isFinite(pips)) return 0;
-  return Math.max(0, Math.min(MAX_AGILITY_PIPS, Math.floor(pips)));
-}
-
-export function computeDodgeChance(defender: Combatant): number {
-  const pips = clampAgilityPips(defender.agility);
-  const tier1 = Math.min(5, pips) * 0.04;
-  const tier2 = Math.max(0, pips - 5) * 0.02;
-  const cap = defender.relicIds.includes('quicksilver_spur')
-    ? QUICKSILVER_SPUR_DODGE_CAP
-    : DEFAULT_DODGE_CAP;
-  return Math.max(0, Math.min(cap, tier1 + tier2 + Math.max(0, defender.extraDodgeChance)));
-}
-
-export function rollAgilityDodge(
-  defender: Combatant,
-  isUltimate: boolean,
-  rng: SeededRng,
-): { readonly dodged: boolean; readonly defenderAfter: Combatant } {
-  if (isUltimate) return { dodged: false, defenderAfter: defender };
-  const chance = computeDodgeChance(defender);
-  if (chance <= 0 || !rng.chance(chance)) {
-    return { dodged: false, defenderAfter: defender };
-  }
-  return {
-    dodged: true,
-    defenderAfter: {
-      ...defender,
-      agility: Math.max(0, clampAgilityPips(defender.agility) - 1),
-    },
-  };
-}
-
-export function checkCrownOfStolenHours(
-  unit: Combatant,
-  edictIds: readonly EdictId[],
-): { readonly unit: Combatant; readonly triggered: boolean; readonly healedAmount: number } {
-  if (
-    !unit.relicIds.includes('crown_of_stolen_hours') ||
-    unit.crownUsed ||
-    unit.hp <= 0 ||
-    unit.hp > unit.maxHp * 0.25
-  ) {
-    return { unit, triggered: false, healedAmount: 0 };
-  }
-  const heal = applyHealingOrSiphon(unit, Math.round(unit.maxHp * 0.25), { edictIds });
-  return {
-    unit: { ...heal.unit, crownUsed: true },
-    triggered: true,
-    healedAmount: heal.healed,
-  };
-}
-
-export interface WeaponSwapOutcome {
-  readonly actor: Combatant;
-  readonly fromSlot: 0 | 1;
-  readonly toSlot: 0 | 1;
-  readonly switched: boolean;
-  readonly consecutiveTurns: number;
-}
-
-export function resolveHybridWeaponSwap(
-  actor: Combatant,
-  rng: SeededRng,
-  edictIds: readonly EdictId[] = [],
-): WeaponSwapOutcome {
-  const fromSlot = actor.activeWeaponSlot;
-  if (actor.weapons.length < 2) {
-    const consecutiveTurns = actor.consecutiveWeaponTurns + 1;
-    return {
-      actor: {
-        ...actor,
-        activeWeaponSlot: 0,
-        previousWeaponSlot: 0,
-        consecutiveWeaponTurns: consecutiveTurns,
-        switchedWeaponThisTurn: false,
-      },
-      fromSlot: 0,
-      toSlot: 0,
-      switched: false,
-      consecutiveTurns,
-    };
-  }
-
-  let toSlot: 0 | 1 = fromSlot;
-  let consecutiveTurns = 1;
-  let switched = false;
-
-  if (actor.consecutiveWeaponTurns === 0) {
-    toSlot = 0;
-  } else if (actor.consecutiveWeaponTurns >= 2 || rng.chance(0.5)) {
-    toSlot = fromSlot === 0 ? 1 : 0;
-    switched = true;
-  } else {
-    consecutiveTurns = 2;
-  }
-
-  let updated: Combatant = {
-    ...actor,
-    activeWeaponSlot: toSlot,
-    previousWeaponSlot: fromSlot,
-    consecutiveWeaponTurns: consecutiveTurns,
-    switchedWeaponThisTurn: switched,
-  };
-
-  if (switched && updated.classId === 'spellblade_heretic') {
-    updated =
-      fromSlot === 0 && toSlot === 1
-        ? applyShieldGain(updated, 4, edictIds).unit
-        : applyHealingOrSiphon(updated, 4, { edictIds }).unit;
-  }
-
-  return { actor: updated, fromSlot, toSlot, switched, consecutiveTurns };
-}
-
-export interface GuardDamageOutcome {
-  readonly target: Combatant;
-  readonly guardDamageDealt: number;
-  readonly guardBroken: boolean;
-  readonly titansBurstDamage: number;
-  readonly triggeredLastRites: boolean;
-}
-
-export function applyMilestoneGuardDamage(
-  attacker: Combatant,
-  target: Combatant,
-  rawGuardDamage: number,
-  edictIds: readonly EdictId[] = [],
-): GuardDamageOutcome {
-  const isMilestone =
-    target.rank === 'TITAN' || target.rank === 'CHAMPION' || target.rank === 'PINNACLE';
-
-  if (
-    !isMilestone ||
-    target.maxGuardStacks <= 0 ||
-    target.staggered ||
-    target.guard <= 0 ||
-    target.hp <= 0 ||
-    rawGuardDamage <= 0
-  ) {
-    return {
-      target,
-      guardDamageDealt: 0,
-      guardBroken: false,
-      titansBurstDamage: 0,
-      triggeredLastRites: false,
-    };
-  }
-
-  const dmg = Math.max(0, Math.round(rawGuardDamage));
-  const nextGuard = Math.max(0, target.guard - dmg);
-  const dealt = target.guard - nextGuard;
-
-  if (nextGuard > 0) {
-    return {
-      target: { ...target, guard: nextGuard, guardStacks: Math.ceil(nextGuard / 100) },
-      guardDamageDealt: dealt,
-      guardBroken: false,
-      titansBurstDamage: 0,
-      triggeredLastRites: false,
-    };
-  }
-
-  let broken: Combatant = {
-    ...resetUltimateOnGuardBreak(target),
-    guard: 0,
-    guardStacks: 0,
-    staggered: true,
-    pendingGuardRefill: false,
-    tempo: Math.max(0, target.tempo + getBaseTempoInterval(target)),
-  };
-
-  let titansBurstDamage = 0;
-  let triggeredLastRites = false;
-  if (edictIds.includes('edict_of_titans') && broken.hp > 0) {
-    const cap = Math.max(1, Math.round(getEffectiveAtk(attacker) * 3));
-    titansBurstDamage = Math.min(cap, Math.max(1, Math.round(broken.maxHp * 0.1)));
-    const hit = applySingleHitDamage(broken, titansBurstDamage, 'TRUE');
-    broken = hit.unit;
-    triggeredLastRites = hit.triggeredLastRites;
-  }
-
-  return {
-    target: broken,
-    guardDamageDealt: dealt,
-    guardBroken: true,
-    titansBurstDamage,
-    triggeredLastRites,
-  };
-}
-
-export function buildTurnResolution(
-  base: {
-    readonly actorId: string;
-    readonly targetId: string;
-    readonly kind: TurnResolutionKind;
-    readonly actionScriptId: string;
-    readonly actorTempoAfter: number;
-    readonly targetTempoAfter: number;
-  } & Partial<TurnResolution>,
-): TurnResolution {
-  return {
-    moveId: null,
-    verdict: null,
-    evalResult: null,
-    damageType: 'PHYSICAL',
-    isCrit: false,
-    isUltimate: false,
-    dodged: false,
-    isImmune: false,
-    preMitDamage: 0,
-    effectiveDefOrRes: 0,
-    mitigationMult: 1,
-    totalDamage: 0,
-    bonusTrueDamage: 0,
-    preHitShieldShred: 0,
-    critBuffRoll: EMPTY_CRIT_ROLL,
-    hits: [],
-    guardDamageDealt: 0,
-    guardBroken: false,
-    reflectedDamage: 0,
-    actorHeal: 0,
-    actorShieldGain: 0,
-    actorSelfDamage: 0,
-    grievousSelfDamage: 0,
-    triggeredLastRitesOnTarget: false,
-    triggeredLastRitesOnActor: false,
-    triggeredCrownOfStolenHours: false,
-    statusesAppliedToTarget: [],
-    statusesAppliedToActor: [],
-    lethalTargetId: null,
-    ...base,
-  };
-}
 
 export interface EnemyTurnPrecomputeInput {
   readonly enemy: Combatant;
@@ -343,7 +129,7 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
       hpDamage: hit.hpDamage,
       silverBlock: false,
       shieldBroken: false,
-      isImmune: false,
+      isImmune: hit.isImmune,
       triggeredLastRites: hit.triggeredLastRites,
       targetHpAfter: workingEnemy.hp,
       targetShieldAfter: workingEnemy.shield,
@@ -359,7 +145,7 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
         actionScriptId: plan.actionScript.id,
         damageType: 'TRUE',
         preMitDamage: plan.backlashSelfDamage,
-        totalDamage: plan.backlashSelfDamage,
+        totalDamage: hit.isImmune ? 0 : plan.backlashSelfDamage,
         hits: [recoilGate],
         actorSelfDamage: hit.hpDamage,
         triggeredLastRitesOnTarget: hit.triggeredLastRites,
@@ -383,6 +169,7 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
   const statusesToEnemy: StatusId[] = [];
 
   let dodged = false;
+  let dodgeAttackerTempoDelay = 0;
   let isImmune = false;
   let preMitDamage = 0;
   let effectiveStat = 0;
@@ -402,16 +189,29 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
     dodged = dodgeRes.dodged;
     workingPlayer = dodgeRes.defenderAfter;
 
-    if (!dodged) {
+    if (dodged) {
+      const react = resolveDodgeReactions(workingPlayer, edictIds);
+      workingPlayer = react.defender;
+      dodgeAttackerTempoDelay = react.attackerTempoDelay;
+    } else {
       let additiveBonus = workingEnemy.bonusAdditiveDmg;
       if (desperation) additiveBonus += DESPERATION_DMG_BONUS;
       if (hasStatus(workingEnemy, 'empower')) additiveBonus += 0.25;
 
+      const hitCount = Math.max(1, move.actionScript.hits.length);
+      const allWarded =
+        workingPlayer.invulnerableTurns > 0 || workingPlayer.goldenWardHits >= hitCount;
+      const defenderForStrike =
+        allWarded && workingPlayer.bulwarkPrimed
+          ? { ...workingPlayer, bulwarkPrimed: false }
+          : workingPlayer;
+
       const strike = computeStrikeDamage({
         attacker: workingEnemy,
-        defender: workingPlayer,
+        defender: defenderForStrike,
         damageType: move.damageType,
-        hitCount: Math.max(1, move.actionScript.hits.length),
+        hitCount,
+        isUltimate,
         atk: getEffectiveAtk(workingEnemy),
         solveMult: move.powerMult * (autoCrit ? 1.5 : 1.0),
         heresyMult: 1.0,
@@ -422,18 +222,13 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
         edictIds,
       });
 
-      isImmune = strike.isImmune;
       preMitDamage = strike.preMitDamage;
       effectiveStat = strike.effectiveStat;
       mitigationMult = strike.mitigationMult;
       totalDamage = strike.totalDamage;
 
-      if (strike.bulwarkShieldConverted > 0) {
-        workingPlayer = applyShieldGain(
-          { ...workingPlayer, bulwarkPrimed: false },
-          strike.bulwarkShieldConverted,
-          edictIds,
-        ).unit;
+      if (strike.bulwarkConsumed) {
+        workingPlayer = { ...workingPlayer, bulwarkPrimed: false };
       }
 
       const hitRes = resolveMultiHitGates(
@@ -441,12 +236,22 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
         totalDamage,
         move.damageType,
         move.actionScript.hits,
-        isImmune,
+        strike.isImmune,
       );
       workingPlayer = hitRes.targetAfter;
       hits = hitRes.gates;
-      totalDamage = hitRes.gates.reduce((sum, g) => sum + g.damage, 0);
+      isImmune = strike.isImmune || (hits.length > 0 && hits.every((g) => g.isImmune));
+      totalDamage = hits.reduce((sum, g) => sum + g.damage, 0);
       triggeredLastRitesOnPlayer = hitRes.triggeredLastRites;
+
+      const preShieldTaken = hits.reduce((sum, g) => sum + (g.isImmune ? 0 : g.damage), 0);
+      if (preShieldTaken > 0) {
+        workingPlayer = recordCinderVesselIntake(workingPlayer, preShieldTaken);
+      }
+
+      if (strike.bulwarkConsumed && strike.bulwarkShieldConverted > 0 && workingPlayer.hp > 0) {
+        workingPlayer = applyShieldGain(workingPlayer, strike.bulwarkShieldConverted, edictIds).unit;
+      }
 
       const totalSiphonRatio =
         (move.effects?.siphonRatio ?? 0) +
@@ -473,9 +278,11 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
       if (reflectedDamage > 0 && workingEnemy.hp > 0) {
         const refHit = applySingleHitDamage(workingEnemy, reflectedDamage, 'TRUE');
         workingEnemy = refHit.unit;
+        if (refHit.isImmune) reflectedDamage = 0;
         if (refHit.triggeredLastRites) triggeredLastRitesOnEnemy = true;
       }
 
+      workingPlayer = checkCrucibleCovenant(workingPlayer, edictIds).unit;
       const crown = checkCrownOfStolenHours(workingPlayer, edictIds);
       workingPlayer = crown.unit;
       if (crown.triggered) {
@@ -493,6 +300,7 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
           durationTurns: spec.durationTurns,
           sourceAtk: getEffectiveAtk(workingEnemy),
           sourceRole: workingEnemy.role,
+          sourceUnit: workingEnemy,
           flatDamagePerStack: spec.flatDamagePerStack ?? 6,
           edictIds,
         });
@@ -522,6 +330,7 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
             durationTurns: spec.durationTurns,
             sourceAtk: getEffectiveAtk(workingEnemy),
             sourceRole: workingEnemy.role,
+            sourceUnit: workingEnemy,
             edictIds,
           });
           workingEnemy = res.unit;
@@ -533,15 +342,11 @@ export function precomputeEnemyTurn(input: EnemyTurnPrecomputeInput): PendingTur
 
   workingPlayer = syncUnitTempoForLiveSpd(playerBefore, workingPlayer);
   workingEnemy = decayTurnEndStatuses(workingEnemy);
-  const enemyTempoAfter = computePostTurnTempo(workingEnemy, 0);
+  const enemyTempoAfter = computePostTurnTempo(workingEnemy, 0) + dodgeAttackerTempoDelay;
   workingEnemy = { ...workingEnemy, tempo: enemyTempoAfter };
 
   const lethalTargetId =
-    workingPlayer.hp <= 0
-      ? workingPlayer.id
-      : workingEnemy.hp <= 0
-        ? workingEnemy.id
-        : null;
+    workingPlayer.hp <= 0 ? workingPlayer.id : workingEnemy.hp <= 0 ? workingEnemy.id : null;
 
   return {
     resolution: buildTurnResolution({

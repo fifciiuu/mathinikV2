@@ -1,24 +1,6 @@
 import { evaluateAnswer } from '../math/evaluator.ts';
 import type { SeededRng } from '../rng.ts';
-import type { ActionScript } from '../timing/action_schema.ts';
 import type { EdictId, EvalResult, MathProblem } from '../types.ts';
-import type {
-  Combatant,
-  DamageType,
-  PendingTurnEnvelope,
-  StatusId,
-} from './combat_types.ts';
-import {
-  applyHealingOrSiphon,
-  applyShieldGain,
-  applySingleHitDamage,
-  computeStrikeDamage,
-  computeSurviveToReflectDamage,
-  getEffectiveAtk,
-  resolveMultiHitGates,
-  resolvePlayerBacklash,
-} from './damage.ts';
-import { FALLBACK_ENEMY_ACTION_SCRIPT } from './enemy_ai.ts';
 import {
   DEFAULT_DODGE_CAP,
   EMPTY_CRIT_ROLL,
@@ -27,14 +9,48 @@ import {
   applyMilestoneGuardDamage,
   buildTurnResolution,
   checkCrownOfStolenHours,
+  checkCrucibleCovenant,
   clampAgilityPips,
   computeDodgeChance,
-  precomputeEnemyTurn,
+  computeHeroAdditiveBonus,
+  getActiveWeaponScripts,
+  resolveDodgeReactions,
   resolveHybridWeaponSwap,
+  resolvePlayerFailureTurn,
   rollAgilityDodge,
   type GuardDamageOutcome,
   type WeaponSwapOutcome,
-} from './enemy_resolver.ts';
+} from './combat_reactions.ts';
+import type {
+  Combatant,
+  DamageType,
+  PendingTurnEnvelope,
+  ResolvedHitGate,
+  StatusId,
+} from './combat_types.ts';
+import {
+  applyHealingOrSiphon,
+  applyShieldGain,
+  applySingleHitDamage,
+  computeEffectiveDefensiveStat,
+  computeEffectivePen,
+  computeHyperbolicMitigation,
+  computeStrikeDamage,
+  computeSurviveToReflectDamage,
+  foldExtraHitIntoLastGate,
+  getEffectiveAtk,
+  resolveMultiHitGates,
+} from './damage.ts';
+import { precomputeEnemyTurn } from './enemy_resolver.ts';
+import {
+  computeBaseDotPotencyMult,
+  computeSigilBonusGuardDamage,
+  computeSigilCritTempoDelay,
+  hasCompletedCovenant,
+  hasSigil,
+  recordCinderVesselIntake,
+  rollSigilStrikeStatuses,
+} from './sigil_hooks.ts';
 import {
   applyStatus,
   cleanseDebuffs,
@@ -48,7 +64,6 @@ import {
   CRIT_TEMPO_ADVANCE,
   computePostTurnTempo,
   syncUnitTempoForLiveSpd,
-  willUnitActNextAfterCurrentTurn,
   type TempoStepInput,
 } from './tempo.ts';
 
@@ -58,75 +73,16 @@ export {
   QUICKSILVER_SPUR_DODGE_CAP,
   applyMilestoneGuardDamage,
   checkCrownOfStolenHours,
+  checkCrucibleCovenant,
   clampAgilityPips,
   computeDodgeChance,
   precomputeEnemyTurn,
+  resolveDodgeReactions,
   resolveHybridWeaponSwap,
   rollAgilityDodge,
   type GuardDamageOutcome,
   type WeaponSwapOutcome,
 };
-
-const PLAYER_WHIFF_SCRIPT_ID = 'player_whiff';
-const PLAYER_BACKLASH_SCRIPT_ID = 'player_backlash_recoil';
-
-function getActiveWeaponConfig(actor: Combatant): {
-  readonly weaponId: string;
-  readonly damageType: DamageType;
-  readonly actionScript: ActionScript;
-  readonly critActionScript?: ActionScript | undefined;
-} {
-  return (
-    actor.weapons[actor.activeWeaponSlot] ??
-    actor.weapons[0] ?? {
-      weaponId: 'sword',
-      damageType: 'PHYSICAL',
-      actionScript: FALLBACK_ENEMY_ACTION_SCRIPT,
-    }
-  );
-}
-
-function computeHeroAdditiveBonus(
-  actor: Combatant,
-  target: Combatant,
-  problem: MathProblem,
-  evalResult: EvalResult,
-  elapsedSec: number,
-  isCrit: boolean,
-  edictIds: readonly EdictId[],
-  timelineCtx: TempoStepInput,
-): number {
-  let sum = actor.bonusAdditiveDmg + (isCrit ? actor.bonusCritAdditiveDmg : 0);
-  if (hasStatus(actor, 'empower')) sum += 0.25;
-
-  if (edictIds.includes('vigil_of_the_sleepless')) sum += 0.2;
-  if (isCrit && edictIds.includes('heretics_brand')) sum += 0.25;
-  if (isCrit && edictIds.includes('blood_tithe')) sum += 0.15;
-  if (problem.tags.isDecimal && edictIds.includes('fractured_scales')) sum += 0.15;
-  if (isCrit && edictIds.includes('iron_inquisitor')) sum += 0.35;
-  if (evalResult.verdict === 'NORMAL' && edictIds.includes('measured_tempo')) sum += 0.2;
-  if (problem.tags.isCipher && edictIds.includes('ciphered_ledger')) sum += 0.2;
-  if (edictIds.includes('runic_veil')) sum += 0.2;
-  if (problem.tags.isMod && edictIds.includes('deep_congruence')) sum += 0.25;
-  if (elapsedSec <= 4.0 && edictIds.includes('fading_ink')) sum += 0.25;
-
-  if (actor.classId === 'flagellant_reaver' && actor.hp <= actor.maxHp * 0.35) sum += 0.3;
-  if (actor.classId === 'aether_lancer') {
-    if (willUnitActNextAfterCurrentTurn(timelineCtx, actor.id, target.id) || target.chargingUltimate) {
-      sum += 0.25;
-    }
-  }
-  if (actor.classId === 'cinder_apostate' && isCrit && hasStatus(target, 'blaze')) sum += 0.25;
-  if (
-    actor.classId === 'gallows_marksman' &&
-    ((target.rank !== 'REGULAR' && target.rank !== 'HERO') || target.shield > 0)
-  ) {
-    sum += 0.25;
-  }
-  if (actor.classId === 'spellblade_heretic' && actor.switchedWeaponThisTurn) sum += 0.15;
-
-  return sum;
-}
 
 export interface PlayerSolvePrecomputeInput {
   readonly actor: Combatant;
@@ -152,120 +108,40 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
       elapsedSec: input.elapsedSec,
       timedOut: input.timedOut,
       edictIds,
-      extraCritWindow: actorBefore.classId === 'nightblade_calculist' ? 0.03 : 0,
+      extraCritWindow: actorBefore.extraCritWindow,
     });
+  const weaponScripts = getActiveWeaponScripts(actorBefore);
 
-  if (evalResult.verdict === 'WHIFF') {
-    let workingActor = decayTurnEndStatuses({
-      ...actorBefore,
-      combo: 0,
-      momentumStacks:
-        actorBefore.classId === 'vagrant_bladesman'
-          ? Math.max(0, actorBefore.momentumStacks - 2)
-          : actorBefore.momentumStacks,
-    });
-    const actorTempoAfter = computePostTurnTempo(workingActor, 0);
-    workingActor = { ...workingActor, tempo: actorTempoAfter };
-
-    return {
-      resolution: buildTurnResolution({
-        actorId: workingActor.id,
-        targetId: targetBefore.id,
-        kind: 'PLAYER_WHIFF',
-        actionScriptId: PLAYER_WHIFF_SCRIPT_ID,
-        verdict: 'WHIFF',
-        evalResult,
-        damageType: getActiveWeaponConfig(workingActor).damageType,
-        actorTempoAfter,
-        targetTempoAfter: targetBefore.tempo,
-      }),
-      committedHitCount: 0,
-      resolvedPlayer: input.actorIsPlayerSlot ? workingActor : targetBefore,
-      resolvedEnemy: input.actorIsPlayerSlot ? targetBefore : workingActor,
-      queuedBonusTurnActorId: input.timelineCtx.queuedBonusTurnActorId,
-    };
+  if (evalResult.verdict === 'WHIFF' || evalResult.verdict === 'BACKLASH') {
+    return resolvePlayerFailureTurn(
+      actorBefore,
+      targetBefore,
+      evalResult,
+      weaponScripts,
+      edictIds,
+      input.actorIsPlayerSlot,
+      input.timelineCtx.queuedBonusTurnActorId,
+    );
   }
 
-  if (evalResult.verdict === 'BACKLASH') {
-    let workingActor: Combatant = {
-      ...actorBefore,
-      combo: 0,
-      momentumStacks:
-        actorBefore.classId === 'vagrant_bladesman'
-          ? Math.max(0, actorBefore.momentumStacks - 2)
-          : actorBefore.momentumStacks,
-      axiomTriangles:
-        actorBefore.classId === 'void_architect' ? 0 : actorBefore.axiomTriangles,
-    };
-
-    const backlash = resolvePlayerBacklash(workingActor, edictIds);
-    workingActor = backlash.playerAfter;
-
-    let queuedBonus = input.timelineCtx.queuedBonusTurnActorId;
-    const crown = checkCrownOfStolenHours(workingActor, edictIds);
-    workingActor = decayTurnEndStatuses(crown.unit);
-    if (crown.triggered) queuedBonus = workingActor.id;
-
-    const actorTempoAfter = computePostTurnTempo(workingActor, 0);
-    workingActor = { ...workingActor, tempo: actorTempoAfter };
-
-    const recoilGate = {
-      hitIndex: 0,
-      t: 60,
-      damage: backlash.recoilDamage,
-      shieldAbsorbed: backlash.shieldAbsorbed,
-      hpDamage: backlash.hpDamage,
-      silverBlock: backlash.recoilDamage > 0 && backlash.hpDamage === 0,
-      shieldBroken:
-        backlash.shieldShattered > 0 || (actorBefore.shield > 0 && workingActor.shield === 0),
-      isImmune: false,
-      triggeredLastRites: backlash.triggeredLastRites,
-      targetHpAfter: backlash.playerAfter.hp,
-      targetShieldAfter: backlash.playerAfter.shield,
-      isLethalHit: backlash.isLethal,
-    };
-
-    return {
-      resolution: buildTurnResolution({
-        actorId: workingActor.id,
-        targetId: workingActor.id,
-        kind: 'PLAYER_BACKLASH',
-        actionScriptId: PLAYER_BACKLASH_SCRIPT_ID,
-        verdict: 'BACKLASH',
-        evalResult,
-        damageType: edictIds.includes('heretics_brand') ? 'TRUE' : 'PHYSICAL',
-        preMitDamage: backlash.recoilDamage,
-        totalDamage: backlash.recoilDamage,
-        preHitShieldShred: backlash.shieldShattered,
-        hits: [recoilGate],
-        actorHeal: crown.healedAmount,
-        actorSelfDamage: backlash.hpDamage,
-        triggeredLastRitesOnTarget: backlash.triggeredLastRites,
-        triggeredLastRitesOnActor: backlash.triggeredLastRites,
-        triggeredCrownOfStolenHours: crown.triggered,
-        actorTempoAfter,
-        targetTempoAfter: targetBefore.tempo,
-        lethalTargetId: workingActor.hp <= 0 ? workingActor.id : null,
-      }),
-      committedHitCount: 0,
-      resolvedPlayer: input.actorIsPlayerSlot ? workingActor : targetBefore,
-      resolvedEnemy: input.actorIsPlayerSlot ? targetBefore : workingActor,
-      queuedBonusTurnActorId: queuedBonus,
-    };
-  }
-
-  const autoCritFromTorpor = hasStatus(targetBefore, 'torpor');
-  const isCrit = evalResult.verdict === 'CRIT' || autoCritFromTorpor;
+  const hadTorporBefore = hasStatus(targetBefore, 'torpor');
+  const isGrazeVerdict = evalResult.verdict === 'GRAZE';
+  const isCrit = evalResult.verdict === 'CRIT' || hadTorporBefore;
+  const isHeresy = problem.heresyTier !== 'NONE';
   const effectiveSolveMult =
-    autoCritFromTorpor && evalResult.verdict !== 'CRIT'
+    hadTorporBefore && evalResult.verdict !== 'CRIT'
       ? (edictIds.includes('measured_tempo') ? 1.0 : 1.5)
       : evalResult.solveMult;
-  const effectiveGuardBase = autoCritFromTorpor ? 51 : evalResult.guardDamage;
+  const effectiveGuardBase = hadTorporBefore ? 51 : evalResult.guardDamage;
 
   let workingActor: Combatant = {
     ...actorBefore,
-    combo: actorBefore.combo + 1,
+    combo: isGrazeVerdict ? actorBefore.combo : actorBefore.combo + 1,
+    agility: isGrazeVerdict
+      ? clampAgilityPips(Math.max(0, actorBefore.agility - 1))
+      : actorBefore.agility,
     cleanSolveCount: actorBefore.cleanSolveCount + 1,
+    cleanSolveStreak: actorBefore.cleanSolveStreak + 1,
     momentumStacks:
       actorBefore.classId === 'vagrant_bladesman'
         ? Math.min(5, actorBefore.momentumStacks + 1)
@@ -281,6 +157,10 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
   let actorHeal = 0;
   let actorShieldGain = 0;
 
+  if (hasSigil(workingActor, 'sanctum_of_gold') && workingActor.cleanSolveStreak % 5 === 0) {
+    workingActor = { ...workingActor, goldenWardHits: workingActor.goldenWardHits + 1 };
+  }
+
   let snappedAxiomCollapse = false;
   if (workingActor.classId === 'void_architect') {
     const nextTri = workingActor.axiomTriangles + 1;
@@ -295,6 +175,15 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
     critBuffRoll = buffRoll.result;
     actorShieldGain += buffRoll.shieldGained;
     statusesAppliedToActor.push(...buffRoll.result.appliedBuffs);
+
+    if (hasSigil(workingActor, 'covenant_lantern_2')) {
+      const sh = applyShieldGain(workingActor, 6, edictIds);
+      workingActor = sh.unit;
+      actorShieldGain += sh.gained;
+    }
+    if (hasSigil(workingActor, 'covenant_quicksilver_2')) {
+      workingActor = { ...workingActor, agility: clampAgilityPips(workingActor.agility + 1) };
+    }
   }
 
   if (workingActor.classId === 'bastion_warden') {
@@ -306,6 +195,7 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
     const h = applyHealingOrSiphon(workingActor, isCrit ? 12 : 6, { edictIds });
     workingActor = isCrit ? cleanseDebuffs(h.unit, 1).unit : h.unit;
     actorHeal += h.healed;
+    actorShieldGain += h.overhealShieldGained;
   }
 
   let tempoAdvanceRatio = isCrit
@@ -324,19 +214,32 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
     workingActor = sh.unit;
     actorShieldGain += sh.gained;
   }
+  if (isHeresy && hasSigil(workingActor, 'ascendant_heresy')) {
+    tempoAdvanceRatio += 0.2;
+    const missingHp = Math.max(0, workingActor.maxHp - workingActor.hp);
+    if (missingHp > 0) {
+      const h = applyHealingOrSiphon(workingActor, Math.max(1, Math.round(missingHp * 0.1)), { edictIds });
+      workingActor = h.unit;
+      actorHeal += h.healed;
+      actorShieldGain += h.overhealShieldGained;
+    }
+  }
 
-  const weaponCfg = getActiveWeaponConfig(workingActor);
-  const chosenScript =
-    isCrit && weaponCfg.critActionScript ? weaponCfg.critActionScript : weaponCfg.actionScript;
+  const chosenScript = isCrit
+    ? weaponScripts.critScript
+    : isGrazeVerdict
+      ? weaponScripts.grazeScript
+      : weaponScripts.normalScript;
   const convertToTrue =
     (isCrit &&
       (workingActor.classId === 'bloodforged_ravager' ||
         workingActor.classId === 'vengeful_justiciar')) ||
     snappedAxiomCollapse;
-  const damageType: DamageType = convertToTrue ? 'TRUE' : weaponCfg.damageType;
+  const damageType: DamageType = convertToTrue ? 'TRUE' : weaponScripts.damageType;
 
   const dodge = rollAgilityDodge(workingTarget, false, rng);
   workingTarget = dodge.defenderAfter;
+  let dodgeAttackerTempoDelay = 0;
 
   let preMitDamage = 0;
   let effectiveStat = 0;
@@ -351,10 +254,26 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
   let triggeredLastRitesOnActor = false;
   let triggeredCrown = false;
   let queuedBonus = input.timelineCtx.queuedBonusTurnActorId;
-  let hits: readonly ReturnType<typeof resolveMultiHitGates>['gates'][number][] = [];
+  let hits: readonly ResolvedHitGate[] = [];
   let isImmune = false;
 
-  if (!dodge.dodged) {
+  if (dodge.dodged) {
+    const react = resolveDodgeReactions(workingTarget, edictIds);
+    workingTarget = react.defender;
+    dodgeAttackerTempoDelay = react.attackerTempoDelay;
+  } else {
+    const additiveBonusSum = computeHeroAdditiveBonus(
+      workingActor,
+      workingTarget,
+      damageType,
+      problem,
+      evalResult,
+      input.elapsedSec,
+      isCrit,
+      edictIds,
+      input.timelineCtx,
+    );
+
     if (isCrit && workingActor.classId === 'flagellant_reaver') {
       const shred = Math.min(workingTarget.shield, 10);
       workingTarget = { ...workingTarget, shield: workingTarget.shield - shred };
@@ -366,178 +285,234 @@ export function precomputePlayerTurn(input: PlayerSolvePrecomputeInput): Pending
       preHitShieldShred += shred;
     }
 
+    const hitCount = Math.max(1, chosenScript.hits.length);
+    const allWarded =
+      workingTarget.invulnerableTurns > 0 || workingTarget.goldenWardHits >= hitCount;
+    const defenderForStrike =
+      allWarded && workingTarget.bulwarkPrimed
+        ? { ...workingTarget, bulwarkPrimed: false }
+        : workingTarget;
+
     const strike = computeStrikeDamage({
       attacker: workingActor,
-      defender: workingTarget,
+      defender: defenderForStrike,
       damageType,
-      hitCount: Math.max(1, chosenScript.hits.length),
+      hitCount,
       atk: getEffectiveAtk(workingActor),
       solveMult: effectiveSolveMult,
       heresyMult: evalResult.heresyMult,
       combo: workingActor.combo,
-      hasAsymptote: workingActor.hasAsymptote,
-      additiveBonusSum: computeHeroAdditiveBonus(
-        workingActor,
-        workingTarget,
-        problem,
-        evalResult,
-        input.elapsedSec,
-        isCrit,
-        edictIds,
-        input.timelineCtx,
-      ),
+      hasAsymptote: workingActor.hasAsymptote || hasSigil(workingActor, 'asymptote'),
+      additiveBonusSum,
       attackerWeakStacks: getStatusStacks(workingActor, 'weak'),
       defenderVulnStacks: getStatusStacks(workingTarget, 'vulnerable'),
       edictIds,
       forceZeroPen: convertToTrue,
     });
 
-    isImmune = strike.isImmune;
     preMitDamage = strike.preMitDamage;
     effectiveStat = strike.effectiveStat;
     mitigationMult = strike.mitigationMult;
     totalDamage = strike.totalDamage;
 
-    if (strike.bulwarkShieldConverted > 0) {
-      workingTarget = applyShieldGain(
-        { ...workingTarget, bulwarkPrimed: false },
-        strike.bulwarkShieldConverted,
-        edictIds,
-      ).unit;
-    }
+    if (strike.bulwarkConsumed) workingTarget = { ...workingTarget, bulwarkPrimed: false };
 
     const hitRes = resolveMultiHitGates(
       workingTarget,
       totalDamage,
       damageType,
       chosenScript.hits,
-      isImmune,
+      strike.isImmune,
     );
     workingTarget = hitRes.targetAfter;
-    hits = hitRes.gates;
-    totalDamage = hitRes.gates.reduce((sum, g) => sum + g.damage, 0);
+    let mutableGates = [...hitRes.gates];
+    isImmune = strike.isImmune || (mutableGates.length > 0 && mutableGates.every((g) => g.isImmune));
     triggeredLastRitesOnTarget = hitRes.triggeredLastRites;
 
-    if (!isImmune && !triggeredLastRitesOnTarget) {
-      if (edictIds.includes('soul_bleed')) bonusTrueDamage += 15;
+    const preShieldTakenByTarget = mutableGates.reduce((sum, g) => sum + (g.isImmune ? 0 : g.damage), 0);
+    if (preShieldTakenByTarget > 0) {
+      workingTarget = recordCinderVesselIntake(workingTarget, preShieldTakenByTarget);
+    }
+
+    if (!isImmune && !triggeredLastRitesOnTarget && workingTarget.hp > 0) {
+      if (isCrit && workingActor.cinderVesselStored > 0 && hasSigil(workingActor, 'cinder_vessel')) {
+        const stored = workingActor.cinderVesselStored;
+        workingActor = { ...workingActor, cinderVesselStored: 0 };
+        const effRes = computeEffectiveDefensiveStat(workingTarget, 'MAGIC', edictIds, workingActor.role);
+        const effPen = computeEffectivePen(workingActor, 'MAGIC', edictIds, false);
+        const magMit = computeHyperbolicMitigation(effRes, effPen, 'MAGIC', workingTarget.role);
+        const cinderDmg = Math.max(1, Math.round(stored * magMit));
+        const cinderHit = applySingleHitDamage(workingTarget, cinderDmg, 'MAGIC');
+        workingTarget = cinderHit.unit;
+        mutableGates = foldExtraHitIntoLastGate(mutableGates, cinderDmg, cinderHit);
+        if (cinderHit.triggeredLastRites) triggeredLastRitesOnTarget = true;
+      }
+
+      let preGuardBonusTrue = 0;
+      if (edictIds.includes('soul_bleed')) preGuardBonusTrue += 15;
       if (workingActor.relicIds.includes('voltaic_censer') && workingActor.cleanSolveCount % 2 === 0) {
-        bonusTrueDamage += Math.round(18 + getEffectiveAtk(workingActor) * 0.4);
+        preGuardBonusTrue += Math.round(18 + getEffectiveAtk(workingActor) * 0.4);
       }
       if (isCrit && workingActor.classId === 'blight_astrologer') {
         const blightEntry = getStatusInstance(workingTarget, 'blight');
         if (blightEntry && blightEntry.stacks > 0) {
-          const perTurnRatio = blightEntry.hasCovenant ? 0.035 : 0.02;
-          const perTurnRaw = Math.min(
-            Math.round(getEffectiveAtk(workingActor) * 3.0),
-            Math.max(1, Math.round(workingTarget.maxHp * perTurnRatio * blightEntry.stacks)),
+          const effAtk = getEffectiveAtk(workingActor);
+          const perTurnRatio =
+            blightEntry.hasCovenant || hasCompletedCovenant(workingActor, 'plaguebearer') ? 0.035 : 0.02;
+          const piece2Mult = computeBaseDotPotencyMult(workingActor, 'blight');
+          const perTurnRaw = Math.round(
+            Math.min(
+              Math.round(effAtk * 3.0),
+              Math.max(1, Math.round(workingTarget.maxHp * perTurnRatio * blightEntry.stacks)),
+            ) * piece2Mult,
           );
-          bonusTrueDamage += Math.max(1, Math.round(perTurnRaw * blightEntry.remainingTurns * 0.5));
+          const detonateCap = Math.max(1, Math.round(effAtk * 2.5));
+          const rawDetonate = Math.max(1, Math.round(perTurnRaw * blightEntry.remainingTurns * 0.5));
+          preGuardBonusTrue += Math.min(detonateCap, rawDetonate);
         }
       }
 
-      if (bonusTrueDamage > 0 && workingTarget.hp > 0) {
-        const bonusHit = applySingleHitDamage(workingTarget, bonusTrueDamage, 'TRUE');
+      if (preGuardBonusTrue > 0 && workingTarget.hp > 0 && !triggeredLastRitesOnTarget) {
+        const bonusHit = applySingleHitDamage(workingTarget, preGuardBonusTrue, 'TRUE');
         workingTarget = bonusHit.unit;
+        if (!bonusHit.isImmune) bonusTrueDamage += preGuardBonusTrue;
+        mutableGates = foldExtraHitIntoLastGate(mutableGates, preGuardBonusTrue, bonusHit);
         if (bonusHit.triggeredLastRites) triggeredLastRitesOnTarget = true;
       }
 
-      const guardRes = applyMilestoneGuardDamage(
-        workingActor,
-        workingTarget,
-        effectiveGuardBase + evalResult.heresyGuardBonus,
-        edictIds,
-      );
-      workingTarget = guardRes.target;
-      guardDamageDealt = guardRes.guardDamageDealt;
-      guardBroken = guardRes.guardBroken;
-      bonusTrueDamage += guardRes.titansBurstDamage;
-      if (guardRes.triggeredLastRites) triggeredLastRitesOnTarget = true;
+      if (workingTarget.hp > 0 && !triggeredLastRitesOnTarget) {
+        const sigilGuardBonus = computeSigilBonusGuardDamage(workingActor, workingTarget, isCrit);
+        const guardRes = applyMilestoneGuardDamage(
+          workingActor,
+          workingTarget,
+          effectiveGuardBase + evalResult.heresyGuardBonus + sigilGuardBonus,
+          edictIds,
+        );
+        workingTarget = guardRes.target;
+        guardDamageDealt = guardRes.guardDamageDealt;
+        guardBroken = guardRes.guardBroken;
+        if (guardRes.burstOutcome !== null && guardRes.titansBurstDamage > 0) {
+          bonusTrueDamage += guardRes.titansBurstDamage;
+          mutableGates = foldExtraHitIntoLastGate(mutableGates, guardRes.titansBurstDamage, guardRes.burstOutcome);
+        }
+        if (guardRes.triggeredLastRites) triggeredLastRitesOnTarget = true;
+      }
     }
 
-    if (workingTarget.hp > 0 && !isImmune) {
+    if (strike.bulwarkConsumed && strike.bulwarkShieldConverted > 0 && workingTarget.hp > 0) {
+      workingTarget = applyShieldGain(workingTarget, strike.bulwarkShieldConverted, edictIds).unit;
+    }
+
+    hits = mutableGates;
+    totalDamage = hits.reduce((sum, g) => sum + g.damage, 0);
+
+    if (workingTarget.hp > 0 && !isImmune && !triggeredLastRitesOnTarget) {
       const srcAtk = getEffectiveAtk(workingActor);
-      const applyTargetStatus = (id: StatusId, stacks = 1) => {
+      const applyTargetStatus = (id: StatusId, stacks = 1, durationTurns?: number) => {
         const res = applyStatus(workingTarget, id, {
           stacks,
+          durationTurns,
           sourceAtk: srcAtk,
           sourceRole: workingActor.role,
-          hasCovenant: workingActor.hasDotCovenant,
+          sourceUnit: workingActor,
           edictIds,
         });
         workingTarget = res.unit;
         if (res.appliedStatus) statusesAppliedToTarget.push(res.appliedStatus);
       };
 
-      if (isCrit && workingActor.classId === 'vagrant_bladesman') {
-        workingTarget = { ...workingTarget, tempo: Math.max(0, workingTarget.tempo + 15) };
+      let critTempoDelay = 0;
+      if (isCrit && workingActor.classId === 'vagrant_bladesman') critTempoDelay += 15;
+      if (isCrit) critTempoDelay += computeSigilCritTempoDelay(workingActor);
+      if (critTempoDelay > 0) {
+        workingTarget = { ...workingTarget, tempo: Math.max(0, workingTarget.tempo + critTempoDelay) };
       }
+
       if (isCrit && workingActor.classId === 'aether_lancer') applyTargetStatus('weak', 1);
       if (workingActor.classId === 'runefist_ascetic') applyTargetStatus('vulnerable', 1);
       if (workingActor.classId === 'cinder_apostate') applyTargetStatus('blaze', 1);
-      if (workingActor.classId === 'blight_astrologer') applyTargetStatus('blight', 1);
+      if (workingActor.classId === 'blight_astrologer') applyTargetStatus('blight', 1, 3);
       if (isCrit && workingActor.classId === 'gilded_cutthroat') {
-        if (weaponCfg.weaponId === 'throwing_daggers') applyTargetStatus('bleed', 1);
-        else if (weaponCfg.weaponId === 'wand') applyTargetStatus('blaze', 1);
+        if (weaponScripts.weaponId === 'throwing_daggers') applyTargetStatus('bleed', 1);
+        else if (weaponScripts.weaponId === 'wand') applyTargetStatus('blaze', 1);
       }
       if (isCrit && workingActor.classId === 'bloodforged_ravager') applyTargetStatus('slow', 1);
       if (snappedAxiomCollapse) applyTargetStatus('sunder', 1);
+
+      for (const spec of rollSigilStrikeStatuses(workingActor, isCrit, isHeresy, rng)) {
+        if (workingTarget.hp <= 0) break;
+        applyTargetStatus(spec.id, spec.stacks, spec.durationTurns);
+      }
     }
 
-    if (workingActor.lifestealRatio > 0 && totalDamage > 0) {
-      const ls = applyHealingOrSiphon(
-        workingActor,
-        Math.round(totalDamage * workingActor.lifestealRatio),
-        { isSiphon: true, edictIds },
-      );
+    const triggeredTorporNow = !hadTorporBefore && hasStatus(workingTarget, 'torpor');
+    if (hasCompletedCovenant(workingActor, 'hourglass')) {
+      if (guardBroken) tempoAdvanceRatio += 0.25;
+      if (triggeredTorporNow) tempoAdvanceRatio += 0.25;
+    }
+
+    const effLifesteal = workingActor.lifestealRatio + (isCrit ? workingActor.critLifestealRatio : 0);
+    if (effLifesteal > 0 && totalDamage > 0) {
+      const ls = applyHealingOrSiphon(workingActor, Math.round(totalDamage * effLifesteal), {
+        isSiphon: true,
+        edictIds,
+      });
       workingActor = ls.unit;
       actorHeal += ls.healed;
+      actorShieldGain += ls.overhealShieldGained;
     }
 
     reflectedDamage = computeSurviveToReflectDamage(
       workingTarget,
       hitRes.nonLethalPostMitTaken,
-      hitRes.isLethal || triggeredLastRitesOnTarget,
+      workingTarget.hp <= 0 || triggeredLastRitesOnTarget,
       false,
     );
     if (reflectedDamage > 0 && workingActor.hp > 0) {
       const refHit = applySingleHitDamage(workingActor, reflectedDamage, 'TRUE');
       workingActor = refHit.unit;
+      if (refHit.isImmune) reflectedDamage = 0;
+      else workingActor = recordCinderVesselIntake(workingActor, reflectedDamage);
       if (refHit.triggeredLastRites) triggeredLastRitesOnActor = true;
     }
 
+    workingTarget = checkCrucibleCovenant(workingTarget, edictIds).unit;
     const crownTarget = checkCrownOfStolenHours(workingTarget, edictIds);
     workingTarget = crownTarget.unit;
     if (crownTarget.triggered) {
       triggeredCrown = true;
       queuedBonus = workingTarget.id;
     }
+
     const crownActor = checkCrownOfStolenHours(workingActor, edictIds);
     workingActor = crownActor.unit;
     if (crownActor.triggered) {
       triggeredCrown = true;
       actorHeal += crownActor.healedAmount;
+      actorShieldGain += crownActor.overhealShieldGained;
       queuedBonus = workingActor.id;
     }
   }
 
+  workingActor = { ...workingActor, quicksilverNextSolveBonus: false, rerolledThisTurn: false };
   workingTarget = syncUnitTempoForLiveSpd(targetBefore, workingTarget);
   workingActor = decayTurnEndStatuses(workingActor);
-  const actorTempoAfter = computePostTurnTempo(workingActor, tempoAdvanceRatio);
+  const crucActor = checkCrucibleCovenant(workingActor, edictIds);
+  workingActor = crucActor.unit;
+  actorShieldGain += crucActor.shieldGained;
+
+  const actorTempoAfter = computePostTurnTempo(workingActor, tempoAdvanceRatio) + dodgeAttackerTempoDelay;
   workingActor = { ...workingActor, tempo: actorTempoAfter };
 
   const lethalTargetId =
-    workingTarget.hp <= 0
-      ? workingTarget.id
-      : workingActor.hp <= 0
-        ? workingActor.id
-        : null;
+    workingTarget.hp <= 0 ? workingTarget.id : workingActor.hp <= 0 ? workingActor.id : null;
 
   return {
     resolution: buildTurnResolution({
       actorId: workingActor.id,
       targetId: workingTarget.id,
       kind: 'PLAYER_STRIKE',
-      moveId: weaponCfg.weaponId,
+      moveId: weaponScripts.weaponId,
       actionScriptId: chosenScript.id,
       verdict: evalResult.verdict,
       evalResult,

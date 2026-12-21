@@ -1,3 +1,4 @@
+import type { SeededRng } from '../rng.ts';
 import type { EdictId } from '../types.ts';
 import type {
   BaseDotId,
@@ -12,10 +13,21 @@ import type {
 } from './combat_types.ts';
 import {
   BLAZE_SHIELD_MULT,
+  CRUCIBLE_LOW_HP_INCOMING_MULT,
+  INFERNO_BLAZE_SHIELD_MULT,
+  applyShieldGain,
   applySingleHitDamage,
   computeEffectiveDefensiveStat,
   computeHyperbolicMitigation,
 } from './damage.ts';
+import { applyMilestoneGuardDamage } from './combat_reactions.ts';
+import {
+  computeBaseDotPotencyMult,
+  computeFusionPotencyMult,
+  hasCompletedCovenant,
+  hasSigil,
+  recordCinderVesselIntake,
+} from './sigil_hooks.ts';
 import {
   STATUS_DEFINITIONS,
   applyStatus,
@@ -23,6 +35,7 @@ import {
   getStatusStacks,
   hasStatus,
 } from './statuses.ts';
+import { applyImmediateTempoAdvance } from './tempo.ts';
 
 export const FUSION_PRIORITY_RECIPE: readonly {
   readonly id: DotFusionId;
@@ -38,13 +51,12 @@ export const FUSION_PRIORITY_RECIPE: readonly {
 ] as const;
 
 export const DOT_TICK_EXECUTION_ORDER: readonly StatusId[] = [
-  'blaze',
-  'bleed',
-  'poison',
-  'blight',
-  'plagueburst',
-  'venomblood',
+  'blaze', 'bleed', 'poison', 'blight', 'plagueburst', 'venomblood',
 ] as const;
+
+export const CRIMSON_RUPTURE_CRIT_CHANCE = 0.3;
+export const CRIMSON_RUPTURE_CRIT_MULT = 1.35;
+export const PLAGUEBEARER_BLIGHT_GUARD_SHRED = 12;
 
 function consumeOneStack(
   statuses: readonly StatusInstance[],
@@ -95,6 +107,14 @@ function computeFusionBurstRaw(
   return playerFlatAmount;
 }
 
+function scaleIncomingDotForDefender(target: Combatant, dmg: number): number {
+  if (dmg <= 0) return 0;
+  if (hasSigil(target, 'covenant_crucible_2') && target.hp < target.maxHp * 0.5) {
+    return Math.max(1, Math.round(dmg * CRUCIBLE_LOW_HP_INCOMING_MULT));
+  }
+  return dmg;
+}
+
 function mitigateDotDamage(
   target: Combatant,
   rawDamage: number,
@@ -102,11 +122,13 @@ function mitigateDotDamage(
   sourceRole: CombatantRole,
   edictIds: readonly EdictId[],
 ): number {
-  if (target.invulnerableTurns > 0) return 0;
-  if (damageType === 'TRUE') return Math.max(1, Math.round(rawDamage));
+  if (target.invulnerableTurns > 0 || rawDamage <= 0) return 0;
+  if (damageType === 'TRUE') {
+    return scaleIncomingDotForDefender(target, Math.max(1, Math.round(rawDamage)));
+  }
   const effStat = computeEffectiveDefensiveStat(target, damageType, edictIds, sourceRole);
   const mit = computeHyperbolicMitigation(effStat, 0, damageType, target.role);
-  return Math.max(1, Math.round(rawDamage * mit));
+  return scaleIncomingDotForDefender(target, Math.max(1, Math.round(rawDamage * mit)));
 }
 
 function wakeSlumberIfDamaged(
@@ -128,41 +150,61 @@ function buildDotStep(
   fields?: Partial<DotTickStep>,
 ): DotTickStep {
   return {
-    kind,
-    id,
-    damageType,
-    shieldShredded: 0,
-    shieldAbsorbed: 0,
-    hpDamage: 0,
-    totalDamage: 0,
-    tempoDelayApplied: 0,
-    statusesApplied: [],
-    wokeSlumber: false,
-    triggeredLastRites: false,
-    targetHpAfter: targetAfter.hp,
-    targetShieldAfter: targetAfter.shield,
-    isLethal: targetAfter.hp <= 0,
+    kind, id, damageType,
+    shieldShredded: 0, shieldAbsorbed: 0, hpDamage: 0, totalDamage: 0,
+    tempoDelayApplied: 0, guardDamageDealt: 0, statusesApplied: [],
+    isImmune: false, isCritTick: false, wokeSlumber: false, triggeredLastRites: false,
+    targetHpAfter: targetAfter.hp, targetShieldAfter: targetAfter.shield, isLethal: targetAfter.hp <= 0,
     ...fields,
   };
 }
 
+export interface DotTickContext {
+  readonly opponent?: Combatant | undefined;
+  readonly rng?: SeededRng | undefined;
+}
+
 export interface DotTickOutcome {
   readonly unit: Combatant;
+  readonly opponent?: Combatant | undefined;
   readonly resolution: DotTickResolution;
   readonly guardRecoveredOnExpiry: boolean;
+  readonly guardBrokenByBlight?: boolean | undefined;
+  readonly blightGuardBreakBurst?: number | undefined;
 }
 
 export function resolveDotTick(
   initialUnit: Combatant,
   edictIds: readonly EdictId[] = [],
+  context?: DotTickContext,
 ): DotTickOutcome {
   let working = initialUnit;
+  let workingOpponent = context?.opponent;
   const fusionsTriggered: DotFusionId[] = [];
   const steps: DotTickStep[] = [];
   let totalHpLost = 0;
   let totalShieldLost = 0;
   let wokeSlumberAny = false;
   let abortedLethal = false;
+  let guardBrokenByBlight = false;
+  let blightGuardBreakBurst = 0;
+  let lastRitesImmunityActive = working.invulnerableTurns > 0;
+
+  const getSourceUnit = (role: CombatantRole): Combatant | undefined => {
+    if (workingOpponent && workingOpponent.role === role) return workingOpponent;
+    if (working.role === role) return working;
+    return undefined;
+  };
+
+  const applyCataclysmicSealIfOwned = () => {
+    if (workingOpponent && hasSigil(workingOpponent, 'cataclysmic_seal')) {
+      workingOpponent = applyImmediateTempoAdvance(workingOpponent, 0.15);
+      workingOpponent = applyShieldGain(workingOpponent, 12, edictIds).unit;
+    } else if (hasSigil(working, 'cataclysmic_seal')) {
+      working = applyImmediateTempoAdvance(working, 0.15);
+      working = applyShieldGain(working, 12, edictIds).unit;
+    }
+  };
 
   while (working.hp > 0) {
     const match = FUSION_PRIORITY_RECIPE.find(
@@ -177,29 +219,53 @@ export function resolveDotTick(
     const sourceAtk = Math.max(cA.consumed?.sourceAtk ?? 0, cB.consumed?.sourceAtk ?? 0);
     const sourceRole: CombatantRole =
       cA.consumed?.sourceRole === 'HERO' || cB.consumed?.sourceRole === 'HERO' ? 'HERO' : 'PURSUER';
+    const sourceUnit = getSourceUnit(sourceRole);
     const hasCovenant = Boolean(cA.consumed?.hasCovenant || cB.consumed?.hasCovenant);
+    const fusionMult = computeFusionPotencyMult(sourceUnit, match.id);
+    const flayerBleedMult =
+      sourceUnit && hasCompletedCovenant(sourceUnit, 'flayer') && hasStatus(working, 'bleed')
+        ? 1.15
+        : 1.0;
+
     fusionsTriggered.push(match.id);
+    applyCataclysmicSealIfOwned();
+
+    if (lastRitesImmunityActive) {
+      const dmgType: DamageType =
+        match.id === 'brimstone' ? 'MAGIC' : match.id === 'venomblood' ? 'PHYSICAL' : 'TRUE';
+      steps.push(buildDotStep('FUSION', match.id, dmgType, working, { isImmune: true }));
+      continue;
+    }
 
     if (match.id === 'hellfire') {
+      if (working.goldenWardHits > 0) {
+        working = { ...working, goldenWardHits: working.goldenWardHits - 1 };
+        steps.push(buildDotStep('FUSION', 'hellfire', 'TRUE', working, { isImmune: true }));
+        continue;
+      }
+
       const shieldShredded = Math.round(working.shield * 0.5);
       working = { ...working, shield: Math.max(0, working.shield - shieldShredded) };
       totalShieldLost += shieldShredded;
 
-      const rawBurst =
-        working.invulnerableTurns > 0
-          ? 0
-          : computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.08, 3.5, 18);
+      const baseBurst = computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.08, 3.5, 18);
+      const rawBurst = scaleIncomingDotForDefender(
+        working,
+        Math.max(1, Math.round(baseBurst * fusionMult * flayerBleedMult)),
+      );
       const hit = applySingleHitDamage(working, rawBurst, 'TRUE');
-      const wake = wakeSlumberIfDamaged(hit.unit, rawBurst > 0);
-      working = wake.unit;
+      const wake = wakeSlumberIfDamaged(hit.unit, !hit.isImmune && rawBurst > 0);
+      working = hit.isImmune ? hit.unit : recordCinderVesselIntake(wake.unit, rawBurst);
       totalHpLost += hit.hpDamage;
       if (wake.woke) wokeSlumberAny = true;
+      if (hit.triggeredLastRites) lastRitesImmunityActive = true;
 
       steps.push(
         buildDotStep('FUSION', 'hellfire', 'TRUE', working, {
           shieldShredded,
           hpDamage: hit.hpDamage,
-          totalDamage: rawBurst,
+          totalDamage: hit.isImmune ? 0 : rawBurst,
+          isImmune: hit.isImmune,
           wokeSlumber: wake.woke,
           triggeredLastRites: hit.triggeredLastRites,
         }),
@@ -209,12 +275,14 @@ export function resolveDotTick(
         break;
       }
     } else if (match.id === 'plagueburst') {
+      const hadTorporBefore = hasStatus(working, 'torpor');
       const applied: StatusId[] = [];
       const dotRes = applyStatus(working, 'plagueburst', {
         stacks: 1,
         durationTurns: 2,
         sourceAtk,
         sourceRole,
+        sourceUnit,
         flatDamagePerStack: 10,
         hasCovenant,
         edictIds,
@@ -225,11 +293,21 @@ export function resolveDotTick(
         durationTurns: 1,
         sourceAtk,
         sourceRole,
+        sourceUnit,
         edictIds,
       });
       working = stunRes.unit;
       if (stunRes.appliedStatus) applied.push(stunRes.appliedStatus);
       totalShieldLost += stunRes.shieldShredded;
+
+      if (
+        !hadTorporBefore &&
+        hasStatus(working, 'torpor') &&
+        workingOpponent &&
+        hasCompletedCovenant(workingOpponent, 'hourglass')
+      ) {
+        workingOpponent = applyImmediateTempoAdvance(workingOpponent, 0.25);
+      }
 
       steps.push(
         buildDotStep('FUSION', 'plagueburst', 'TRUE', working, {
@@ -239,35 +317,39 @@ export function resolveDotTick(
         }),
       );
     } else if (match.id === 'cauterize') {
-      const rawBurst =
-        working.invulnerableTurns > 0
-          ? 0
-          : computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.06, 3.0, 14);
+      const baseBurst = computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.06, 3.0, 14);
+      const rawBurst = scaleIncomingDotForDefender(
+        working,
+        Math.max(1, Math.round(baseBurst * fusionMult * flayerBleedMult)),
+      );
       const hit = applySingleHitDamage(working, rawBurst, 'TRUE');
-      working = hit.unit;
+      working = hit.isImmune ? hit.unit : recordCinderVesselIntake(hit.unit, rawBurst);
       totalHpLost += hit.hpDamage;
+      if (hit.triggeredLastRites) lastRitesImmunityActive = true;
 
       const applied: StatusId[] = [];
-      if (working.hp > 0) {
+      if (working.hp > 0 && !hit.isImmune && !hit.triggeredLastRites) {
         const sunderRes = applyStatus(working, 'sunder', {
           stacks: 2,
           durationTurns: 3,
           sourceAtk,
           sourceRole,
+          sourceUnit,
           edictIds,
         });
         working = sunderRes.unit;
         if (sunderRes.appliedStatus) applied.push(sunderRes.appliedStatus);
       }
-      const wake = wakeSlumberIfDamaged(working, rawBurst > 0);
+      const wake = wakeSlumberIfDamaged(working, !hit.isImmune && rawBurst > 0);
       working = wake.unit;
       if (wake.woke) wokeSlumberAny = true;
 
       steps.push(
         buildDotStep('FUSION', 'cauterize', 'TRUE', working, {
           hpDamage: hit.hpDamage,
-          totalDamage: rawBurst,
+          totalDamage: hit.isImmune ? 0 : rawBurst,
           statusesApplied: applied,
+          isImmune: hit.isImmune,
           wokeSlumber: wake.woke,
           triggeredLastRites: hit.triggeredLastRites,
         }),
@@ -277,22 +359,27 @@ export function resolveDotTick(
         break;
       }
     } else if (match.id === 'brimstone') {
-      const rawBlast = computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.06, 3.0, 14);
-      const mitDmg = mitigateDotDamage(working, rawBlast, 'MAGIC', sourceRole, edictIds);
+      const baseBlast = computeFusionBurstRaw(working, sourceRole, sourceAtk, 0.06, 3.0, 14);
+      const scaledBlast = Math.max(1, Math.round(baseBlast * fusionMult));
+      const mitDmg = mitigateDotDamage(working, scaledBlast, 'MAGIC', sourceRole, edictIds);
       const hit = applySingleHitDamage(working, mitDmg, 'MAGIC');
-      const delayed: Combatant = { ...hit.unit, tempo: Math.max(0, hit.unit.tempo + 20) };
-      const wake = wakeSlumberIfDamaged(delayed, mitDmg > 0);
-      working = wake.unit;
+      const tempoDelay = hit.isImmune || hit.triggeredLastRites ? 0 : 20;
+      const delayed: Combatant =
+        tempoDelay > 0 ? { ...hit.unit, tempo: Math.max(0, hit.unit.tempo + tempoDelay) } : hit.unit;
+      const wake = wakeSlumberIfDamaged(delayed, !hit.isImmune && mitDmg > 0);
+      working = hit.isImmune ? wake.unit : recordCinderVesselIntake(wake.unit, mitDmg);
       totalHpLost += hit.hpDamage;
       totalShieldLost += hit.shieldAbsorbed;
       if (wake.woke) wokeSlumberAny = true;
+      if (hit.triggeredLastRites) lastRitesImmunityActive = true;
 
       steps.push(
         buildDotStep('FUSION', 'brimstone', 'MAGIC', working, {
           shieldAbsorbed: hit.shieldAbsorbed,
           hpDamage: hit.hpDamage,
-          totalDamage: mitDmg,
-          tempoDelayApplied: 20,
+          totalDamage: hit.isImmune ? 0 : mitDmg,
+          tempoDelayApplied: tempoDelay,
+          isImmune: hit.isImmune,
           wokeSlumber: wake.woke,
           triggeredLastRites: hit.triggeredLastRites,
         }),
@@ -307,6 +394,7 @@ export function resolveDotTick(
         durationTurns: 3,
         sourceAtk,
         sourceRole,
+        sourceUnit,
         edictIds,
       });
       working = gRes.unit;
@@ -321,6 +409,7 @@ export function resolveDotTick(
         durationTurns: 3,
         sourceAtk,
         sourceRole,
+        sourceUnit,
         flatDamagePerStack: 9,
         hasCovenant,
         edictIds,
@@ -339,37 +428,77 @@ export function resolveDotTick(
       const entry = getStatusInstance(working, dotId);
       if (!entry || entry.stacks <= 0) continue;
 
-      const baseRatio = entry.hasCovenant ? 0.035 : 0.02;
+      const dmgTypeForStep: DamageType =
+        dotId === 'blaze' || dotId === 'poison'
+          ? 'MAGIC'
+          : dotId === 'bleed' || dotId === 'venomblood'
+            ? 'PHYSICAL'
+            : 'TRUE';
+
+      if (lastRitesImmunityActive) {
+        steps.push(buildDotStep('DOT', dotId, dmgTypeForStep, working, { isImmune: true }));
+        continue;
+      }
+
+      const sourceUnit = getSourceUnit(entry.sourceRole);
+      const hasThisDotCovenant =
+        entry.hasCovenant ||
+        (sourceUnit !== undefined &&
+          ((dotId === 'blaze' && hasCompletedCovenant(sourceUnit, 'inferno')) ||
+            (dotId === 'bleed' && hasCompletedCovenant(sourceUnit, 'flayer')) ||
+            (dotId === 'poison' && hasCompletedCovenant(sourceUnit, 'apothecary')) ||
+            (dotId === 'blight' && hasCompletedCovenant(sourceUnit, 'plaguebearer'))));
+      const baseRatio = hasThisDotCovenant ? 0.035 : 0.02;
+      const potencyMult =
+        dotId === 'blaze' || dotId === 'bleed' || dotId === 'poison' || dotId === 'blight'
+          ? computeBaseDotPotencyMult(sourceUnit, dotId)
+          : dotId === 'plagueburst' || dotId === 'venomblood'
+            ? computeFusionPotencyMult(sourceUnit, dotId)
+            : 1.0;
+      const flayerBleedActive = Boolean(
+        sourceUnit && hasCompletedCovenant(sourceUnit, 'flayer') && hasStatus(working, 'bleed'),
+      );
+      const isCritTick = Boolean(
+        sourceUnit &&
+          hasSigil(sourceUnit, 'crimson_rupture') &&
+          context?.rng !== undefined &&
+          context.rng.chance(CRIMSON_RUPTURE_CRIT_CHANCE),
+      );
+      const critMult = isCritTick ? CRIMSON_RUPTURE_CRIT_MULT : 1.0;
+
       let tickDmg = 0;
-      let dmgType: DamageType = 'TRUE';
       let shieldMult = 1.0;
 
       if (dotId === 'blaze') {
-        const raw = computeDotRawAmount(working, entry, baseRatio, 3.0, 6);
+        const raw = Math.round(computeDotRawAmount(working, entry, baseRatio, 3.0, 6) * potencyMult * critMult);
         tickDmg = mitigateDotDamage(working, raw, 'MAGIC', entry.sourceRole, edictIds);
-        dmgType = 'MAGIC';
-        shieldMult = BLAZE_SHIELD_MULT;
+        shieldMult = hasThisDotCovenant ? INFERNO_BLAZE_SHIELD_MULT : BLAZE_SHIELD_MULT;
       } else if (dotId === 'bleed') {
-        const raw = computeDotRawAmount(working, entry, baseRatio, 3.0, 6);
+        const flayerMult = flayerBleedActive ? 1.15 : 1.0;
+        const raw = Math.round(
+          computeDotRawAmount(working, entry, baseRatio, 3.0, 6) * potencyMult * flayerMult * critMult,
+        );
         tickDmg = mitigateDotDamage(working, raw, 'PHYSICAL', entry.sourceRole, edictIds);
-        dmgType = 'PHYSICAL';
       } else if (dotId === 'poison') {
-        const raw = computeDotRawAmount(working, entry, baseRatio, 3.0, 6);
+        const raw = Math.round(computeDotRawAmount(working, entry, baseRatio, 3.0, 6) * potencyMult * critMult);
         tickDmg = mitigateDotDamage(working, raw, 'MAGIC', entry.sourceRole, edictIds);
-        dmgType = 'MAGIC';
       } else if (dotId === 'blight') {
-        const raw = computeDotRawAmount(working, entry, baseRatio, 3.0, 6);
-        tickDmg = working.invulnerableTurns > 0 ? 0 : raw;
-        dmgType = 'TRUE';
+        const flayerMult = flayerBleedActive ? 1.15 : 1.0;
+        const raw = Math.round(
+          computeDotRawAmount(working, entry, baseRatio, 3.0, 6) * potencyMult * flayerMult * critMult,
+        );
+        tickDmg = mitigateDotDamage(working, raw, 'TRUE', entry.sourceRole, edictIds);
       } else if (dotId === 'plagueburst') {
-        const raw = computeDotRawAmount(working, entry, 0.04, 3.0, 10);
-        tickDmg = working.invulnerableTurns > 0 ? 0 : raw;
-        dmgType = 'TRUE';
+        const flayerMult = flayerBleedActive ? 1.15 : 1.0;
+        const raw = Math.round(
+          computeDotRawAmount(working, entry, 0.04, 3.0, 10) * potencyMult * flayerMult * critMult,
+        );
+        tickDmg = mitigateDotDamage(working, raw, 'TRUE', entry.sourceRole, edictIds);
       } else if (dotId === 'venomblood') {
-        const raw = computeDotRawAmount(working, entry, 0.035, 3.0, 9);
+        const raw = Math.round(computeDotRawAmount(working, entry, 0.035, 3.0, 9) * potencyMult * critMult);
         if (working.invulnerableTurns <= 0) {
-          const physHalf = Math.floor(raw * 0.5);
-          const magHalf = raw - physHalf;
+          const physHalf = Math.round(Math.floor(raw * 0.5) * (flayerBleedActive ? 1.15 : 1.0));
+          const magHalf = raw - Math.floor(raw * 0.5);
           const physMit =
             physHalf > 0
               ? mitigateDotDamage(working, physHalf, 'PHYSICAL', entry.sourceRole, edictIds)
@@ -380,23 +509,80 @@ export function resolveDotTick(
               : 0;
           tickDmg = Math.max(1, physMit + magMit);
         }
-        dmgType = 'PHYSICAL';
       }
 
-      const hit = applySingleHitDamage(working, tickDmg, dmgType, shieldMult);
-      const wake = wakeSlumberIfDamaged(hit.unit, tickDmg > 0);
-      working = wake.unit;
+      const hit = applySingleHitDamage(working, tickDmg, dmgTypeForStep, shieldMult);
+      const wake = wakeSlumberIfDamaged(hit.unit, !hit.isImmune && tickDmg > 0);
+      working = hit.isImmune ? hit.unit : recordCinderVesselIntake(wake.unit, tickDmg);
       totalHpLost += hit.hpDamage;
       totalShieldLost += hit.shieldAbsorbed;
       if (wake.woke) wokeSlumberAny = true;
 
+      let stepTriggeredLastRites = hit.triggeredLastRites;
+      let stepHpDamage = hit.hpDamage;
+      let stepTotalDamage = hit.isImmune ? 0 : tickDmg;
+      let stepGuardDealt = 0;
+      const stepStatuses: StatusId[] = [];
+
+      if (!hit.isImmune && !stepTriggeredLastRites && working.hp > 0) {
+        if (dotId === 'poison' && hasThisDotCovenant) {
+          const weakRes = applyStatus(working, 'weak', {
+            stacks: 1,
+            durationTurns: 2,
+            sourceAtk: entry.sourceAtk,
+            sourceRole: entry.sourceRole,
+            sourceUnit,
+            edictIds,
+          });
+          working = weakRes.unit;
+          if (weakRes.appliedStatus) stepStatuses.push(weakRes.appliedStatus);
+        }
+
+        if (dotId === 'blight' && hasThisDotCovenant) {
+          const guardActor = sourceUnit ?? working;
+          const hpBeforeGuard = working.hp;
+          const guardRes = applyMilestoneGuardDamage(
+            guardActor,
+            working,
+            PLAGUEBEARER_BLIGHT_GUARD_SHRED,
+            edictIds,
+          );
+          working = guardRes.target;
+          stepGuardDealt = guardRes.guardDamageDealt;
+          if (guardRes.titansBurstDamage > 0) {
+            const burstHpLost = Math.max(0, hpBeforeGuard - working.hp);
+            stepHpDamage += burstHpLost;
+            totalHpLost += burstHpLost;
+            stepTotalDamage += guardRes.titansBurstDamage;
+            blightGuardBreakBurst += guardRes.titansBurstDamage;
+          }
+          if (guardRes.guardBroken) {
+            guardBrokenByBlight = true;
+            if (workingOpponent && hasCompletedCovenant(workingOpponent, 'hourglass')) {
+              workingOpponent = applyImmediateTempoAdvance(workingOpponent, 0.25);
+            }
+          }
+          if (guardRes.triggeredLastRites) {
+            stepTriggeredLastRites = true;
+          }
+        }
+      }
+
+      if (stepTriggeredLastRites) {
+        lastRitesImmunityActive = true;
+      }
+
       steps.push(
-        buildDotStep('DOT', dotId, dmgType, working, {
+        buildDotStep('DOT', dotId, dmgTypeForStep, working, {
           shieldAbsorbed: hit.shieldAbsorbed,
-          hpDamage: hit.hpDamage,
-          totalDamage: tickDmg,
+          hpDamage: stepHpDamage,
+          totalDamage: stepTotalDamage,
+          guardDamageDealt: stepGuardDealt,
+          statusesApplied: stepStatuses,
+          isImmune: hit.isImmune,
+          isCritTick,
           wokeSlumber: wake.woke,
-          triggeredLastRites: hit.triggeredLastRites,
+          triggeredLastRites: stepTriggeredLastRites,
         }),
       );
       if (working.hp <= 0) {
@@ -437,15 +623,13 @@ export function resolveDotTick(
 
   return {
     unit: working,
+    opponent: workingOpponent,
     resolution: {
-      targetId: initialUnit.id,
-      fusionsTriggered,
-      steps,
-      totalHpLost,
-      totalShieldLost,
-      wokeSlumber: wokeSlumberAny,
-      abortedLethal,
+      targetId: initialUnit.id, fusionsTriggered, steps,
+      totalHpLost, totalShieldLost, wokeSlumber: wokeSlumberAny, abortedLethal,
     },
     guardRecoveredOnExpiry,
+    guardBrokenByBlight,
+    blightGuardBreakBurst,
   };
 }

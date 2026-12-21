@@ -21,9 +21,7 @@ export const FRACTURED_SCALES_BONUS_SEC = 10;
 export const NETHERCORE_BASE_TIME_SEC = 25;
 export const NETHERCORE_HERESY_TIME_SEC = 30;
 
-export const DEEP_CONGRUENCE_MODULI = [
-  12, 14, 15, 16, 18, 21, 24, 25, 26, 27, 28,
-] as const;
+export const DEEP_CONGRUENCE_MODULI = [12, 14, 15, 16, 18, 21, 24, 25, 26, 27, 28] as const;
 
 const BINARY_INPUT_MAX_LEN = 16;
 const DEFAULT_INPUT_MAX_LEN = 12;
@@ -302,36 +300,31 @@ function genOwCipher(rng: SeededRng, ctx: GenCtx): MathProblem {
   const basePool = owBasePool(ctx.difficulty);
   const mulPool = owMulPool(ctx.difficulty);
   const forms = ctx.difficulty === 'EASY' ? (['ADD', 'SUB', 'MUL'] as const) : (['ADD', 'SUB', 'MUL', 'DIV'] as const);
-  const form = rng.pick(forms);
-
-  if (form === 'ADD') {
-    const a = rng.pick(basePool);
-    const ans = rng.pick(basePool);
-    const c = a + ans;
-    if (!isTrivialOverworldInt(c)) {
-      return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `${a} + ? = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:ADD:${a},${c}`, operands: [a, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
-    }
-  }
-  if (form === 'SUB') {
-    const c = rng.pick(basePool);
-    const ans = rng.pick(basePool);
-    const a = c + ans;
-    if (!isTrivialOverworldInt(a)) {
-      return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `${a} - ? = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:SUB:${a},${c}`, operands: [a, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
-    }
-  }
-  if (form === 'MUL') {
-    const a = rng.pick(mulPool);
-    const ans = rng.pick(mulPool);
-    const c = a * ans;
-    if (!isTrivialOverworldInt(c)) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const form = rng.pick(forms);
+    if (form === 'ADD') {
+      const a = rng.pick(basePool);
+      const ans = rng.pick(basePool);
+      const c = a + ans;
+      if (!isTrivialOverworldInt(c)) return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `${a} + ? = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:ADD:${a},${c}`, operands: [a, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
+    } else if (form === 'SUB') {
+      const c = rng.pick(basePool);
+      const ans = rng.pick(basePool);
+      const a = c + ans;
+      if (!isTrivialOverworldInt(a)) return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `${a} - ? = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:SUB:${a},${c}`, operands: [a, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
+    } else if (form === 'MUL') {
+      const a = rng.pick(mulPool);
+      const ans = rng.pick(mulPool.filter((v) => !isTrivialOverworldInt(a * v)));
+      const c = a * ans;
       return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `${a} × ? = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:MUL:${a},${c}`, operands: [a, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
+    } else {
+      const b = rng.pick(mulPool);
+      const c = rng.pick(mulPool.filter((v) => !isTrivialOverworldInt(b * v)));
+      const ans = b * c;
+      return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `? ÷ ${b} = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:DIV:${b},${c}`, operands: [b, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
     }
   }
-  const b = rng.pick(mulPool);
-  const c = rng.pick(mulPool);
-  const ans = b * c;
-  return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: `? ÷ ${b} = ${c}`, expectedValue: ans, dedupKey: `OW:CIPHER:DIV:${b},${c}`, operands: [b, c], intermediateSteps: [ans], termCount: 2, tags: { isCipher: true } });
+  return makeOw(ctx, { op: 'CIPHER_ALGEBRA', prompt: '3 + ? = 8', expectedValue: 5, dedupKey: 'OW:CIPHER:ADD:3,8', operands: [3, 8], intermediateSteps: [5], termCount: 2, tags: { isCipher: true } });
 }
 
 function genOwDecimal(rng: SeededRng, ctx: GenCtx): MathProblem {
@@ -523,9 +516,10 @@ function generateNethercoreCandidate(req: ProblemRequest, ctx: GenCtx): MathProb
   const widthBadge: '4-BIT' | '8-BIT' = bits === 4 ? '4-BIT' : '8-BIT';
 
   if (deepCongruence && rng.chance(0.35)) return genNcMod(rng, ctx, true);
-  if (edicts.includes('trial_of_chains')) return genNcCompound(rng, ctx, bits);
+  const hasChains = edicts.includes('trial_of_chains');
+  if (hasChains && rng.chance(0.65)) return genNcCompound(rng, ctx, bits);
 
-  if (isHeresy) {
+  if (!hasChains && isHeresy) {
     if (difficulty === 'HARD' || difficulty === 'NIGHTMARE') return genNcCompound(rng, ctx, 8);
     if (difficulty === 'MEDIUM') {
       return rng.chance(0.55)
@@ -535,8 +529,11 @@ function generateNethercoreCandidate(req: ProblemRequest, ctx: GenCtx): MathProb
     if (rng.chance(0.6)) return genNcCompound(rng, ctx, 4);
   }
 
-  const opsPool: readonly NethercoreOp[] =
-    difficulty === 'EASY'
+  const opsPool: readonly NethercoreOp[] = hasChains
+    ? difficulty === 'EASY' || difficulty === 'MEDIUM'
+      ? ['BIN2DEC', 'DEC2BIN', 'HEX2DEC']
+      : ['BIN2DEC', 'DEC2BIN', 'HEX2DEC', 'HEX2BIN', 'BIN2HEX']
+    : difficulty === 'EASY'
       ? isHeresy
         ? ['BIT_NOT', 'BIT_SHIFT', 'HEX2DEC']
         : ['BIN2DEC', 'DEC2BIN', 'BIT_AND', 'BIT_OR', 'BIT_XOR', 'HEX2DEC']

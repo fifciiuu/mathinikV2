@@ -1,4 +1,5 @@
 import type { Combatant, CombatantRole } from './combat_types.ts';
+import { hasSigil } from './sigil_hooks.ts';
 import { getStatusStacks, hasStatus } from './statuses.ts';
 
 export const MIN_EFFECTIVE_SPD = 30;
@@ -10,6 +11,7 @@ export const SLOW_SPD_PER_STACK = 15;
 export const VENOMBLOOD_SPD_DRAG_RATIO = 0.15;
 export const CRIT_TEMPO_ADVANCE = 0.3;
 export const RAW_SPEED_SOFT_CAP_TURNS = 2;
+export const MASTERS_CADENCE_SOFT_CAP_TURNS = 3;
 
 const TEMPO_TIE_EPSILON = 1e-9;
 
@@ -50,6 +52,24 @@ export function syncUnitTempoForLiveSpd(
   return {
     ...after,
     tempo: Math.max(0, rescaled),
+  };
+}
+
+export function getRawSpeedSoftCapTurns(unit: Combatant): number {
+  return hasSigil(unit, 'masters_cadence')
+    ? MASTERS_CADENCE_SOFT_CAP_TURNS
+    : RAW_SPEED_SOFT_CAP_TURNS;
+}
+
+export function applyImmediateTempoAdvance(
+  unit: Combatant,
+  advanceRatio: number,
+): Combatant {
+  if (!Number.isFinite(advanceRatio) || advanceRatio <= 0) return unit;
+  const delta = getBaseTempoInterval(unit) * advanceRatio;
+  return {
+    ...unit,
+    tempo: Math.max(0, unit.tempo - delta),
   };
 }
 
@@ -123,7 +143,7 @@ export function stepTempoTimeline(input: TempoStepInput): TempoStepResult {
 
   const isSoftCapped =
     input.lastActorId === rawWinner.id &&
-    input.consecutiveActorTurns >= RAW_SPEED_SOFT_CAP_TURNS;
+    input.consecutiveActorTurns >= getRawSpeedSoftCapTurns(rawWinner);
 
   if (!isSoftCapped) {
     const elapsed = Math.max(0, rawWinner.tempo);

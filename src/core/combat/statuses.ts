@@ -16,13 +16,16 @@ import {
   DOT_TICK_EXECUTION_ORDER,
   FUSION_PRIORITY_RECIPE,
   resolveDotTick,
+  type DotTickContext,
   type DotTickOutcome,
 } from './dot_tick.ts';
+import { cleanseDebuffsOnUnit, hasDotCovenantForStatus } from './sigil_hooks.ts';
 
 export {
   DOT_TICK_EXECUTION_ORDER,
   FUSION_PRIORITY_RECIPE,
   resolveDotTick,
+  type DotTickContext,
   type DotTickOutcome,
 };
 
@@ -138,6 +141,7 @@ export interface StatusApplyOptions {
   readonly durationTurns?: number | undefined;
   readonly sourceAtk?: number | undefined;
   readonly sourceRole?: CombatantRole | undefined;
+  readonly sourceUnit?: Combatant | undefined;
   readonly flatDamagePerStack?: number | undefined;
   readonly hasCovenant?: boolean | undefined;
   readonly edictIds?: readonly EdictId[] | undefined;
@@ -181,7 +185,9 @@ export function applyStatus(
   const sourceAtk = Math.max(0, options?.sourceAtk ?? 0);
   const sourceRole = options?.sourceRole ?? 'HERO';
   const flatDamagePerStack = Math.max(0, options?.flatDamagePerStack ?? 0);
-  const hasCovenant = options?.hasCovenant ?? false;
+  const hasCovenant =
+    options?.hasCovenant ??
+    (options?.sourceUnit ? hasDotCovenantForStatus(options.sourceUnit, id) : false);
 
   if (def.category === 'HARD_CC') {
     if (isInDesperation(unit)) {
@@ -291,29 +297,7 @@ export function cleanseDebuffs(
   unit: Combatant,
   count = 1,
 ): { readonly unit: Combatant; readonly cleansed: readonly StatusId[] } {
-  if (count <= 0) return { unit, cleansed: [] };
-  const cleansed: StatusId[] = [];
-  const kept: StatusInstance[] = [];
-
-  for (const entry of unit.statuses) {
-    const cat = STATUS_DEFINITIONS[entry.id].category;
-    if (cat !== 'CRIT_BUFF' && cleansed.length < count) {
-      cleansed.push(entry.id);
-    } else {
-      kept.push(entry);
-    }
-  }
-
-  let nextUnit: Combatant = { ...unit, statuses: kept };
-  if (cleansed.includes('gangrene') && nextUnit.pendingGuardRefill && nextUnit.maxGuardStacks > 0) {
-    nextUnit = {
-      ...nextUnit,
-      guard: nextUnit.maxGuardStacks * 100,
-      guardStacks: nextUnit.maxGuardStacks,
-      pendingGuardRefill: false,
-    };
-  }
-  return { unit: nextUnit, cleansed };
+  return cleanseDebuffsOnUnit(unit, count);
 }
 
 export function computeCritBuffProcChance(ownedCount: number): number {
@@ -414,6 +398,7 @@ export function decayTurnEndStatuses(
     statuses: nextStatuses,
     hardCcCooldownTurns: nextCcCooldown,
     invulnerableTurns: Math.max(0, unit.invulnerableTurns - 1),
+    crucibleDmgTurns: Math.max(0, unit.crucibleDmgTurns - 1),
   };
 }
 

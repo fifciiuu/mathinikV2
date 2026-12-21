@@ -303,6 +303,9 @@ export function buildClassWeaponSlots(classDef: ClassDefinition): readonly Weapo
       damageType: spec.damageType,
       actionScript: weapon.normalScript,
       critActionScript: weapon.critScript,
+      grazeActionScript: weapon.grazeScript,
+      whiffActionScript: weapon.whiffScript,
+      backlashActionScript: weapon.backlashScript,
     };
   });
 }

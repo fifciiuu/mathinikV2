@@ -1,3 +1,4 @@
+import { getWeaponById } from '../../data/weapons.ts';
 import {
   CRIT_TEMPO_ADVANCE_RATIO,
   GUARD_DMG_CRIT,
@@ -22,9 +23,15 @@ import type {
   StatusInstance,
   WeaponSlotConfig,
 } from './combat_types.ts';
-import { applyShieldGain, clampShield } from './damage.ts';
+import { FLEET_FOOTWORK_GAIN_MULT, applyShieldGain, clampShield } from './damage.ts';
 import { FALLBACK_ENEMY_ACTION_SCRIPT } from './enemy_ai.ts';
 import { MAX_AGILITY_PIPS, clampAgilityPips } from './enemy_resolver.ts';
+import {
+  aggregateOwnedSigilDeltas,
+  hasSigil,
+  isCovenantCompleteInMap,
+  readSigilStacks,
+} from './sigil_hooks.ts';
 import { getBaseTempoInterval } from './tempo.ts';
 
 export interface CreateCombatantOptions {
@@ -46,6 +53,7 @@ export interface CreateCombatantOptions {
   readonly extraDodgeChance?: number | undefined;
   readonly combo?: number | undefined;
   readonly cleanSolveCount?: number | undefined;
+  readonly cleanSolveStreak?: number | undefined;
   readonly maxGuardStacks?: number | undefined;
   readonly guard?: number | undefined;
   readonly staggered?: boolean | undefined;
@@ -56,8 +64,19 @@ export interface CreateCombatantOptions {
   readonly hardCcCooldownTurns?: number | undefined;
   readonly ownedCritBuffs?: readonly CritBuffId[] | undefined;
   readonly relicIds?: readonly RelicId[] | undefined;
+  readonly ownedSigils?: Readonly<Record<string, number>> | undefined;
+  readonly battleStartShield?: number | undefined;
+  readonly battleStartAgility?: number | undefined;
+  readonly shieldGainPct?: number | undefined;
+  readonly dodgeCapBonus?: number | undefined;
+  readonly critLifestealRatio?: number | undefined;
+  readonly extraCritWindow?: number | undefined;
+  readonly extraHeresyChance?: number | undefined;
+  readonly archHeresyChance?: number | undefined;
+  readonly goldenWardHits?: number | undefined;
+  readonly cinderVesselStored?: number | undefined;
+  readonly waveStartHooksApplied?: boolean | undefined;
   readonly hasAsymptote?: boolean | undefined;
-  readonly hasDotCovenant?: boolean | undefined;
   readonly hasGrimoireCovenant?: boolean | undefined;
   readonly bonusAdditiveDmg?: number | undefined;
   readonly bonusCritAdditiveDmg?: number | undefined;
@@ -72,6 +91,21 @@ export interface CreateCombatantOptions {
   readonly chargingUltimate?: boolean | undefined;
 }
 
+function buildDefaultHeroWeapons(): readonly WeaponSlotConfig[] {
+  const sword = getWeaponById('sword');
+  return [
+    {
+      weaponId: 'sword',
+      damageType: 'PHYSICAL',
+      actionScript: sword.normalScript,
+      critActionScript: sword.critScript,
+      grazeActionScript: sword.grazeScript,
+      whiffActionScript: sword.whiffScript,
+      backlashActionScript: sword.backlashScript,
+    },
+  ];
+}
+
 export function createCombatant(opts: CreateCombatantOptions): Combatant {
   const maxHp = Math.max(1, Math.round(opts.maxHp));
   const hp = Math.min(maxHp, Math.max(0, Math.round(opts.hp ?? maxHp)));
@@ -83,9 +117,14 @@ export function createCombatant(opts: CreateCombatantOptions): Combatant {
       ? Math.min(maxGuardStacks * 100, Math.max(0, Math.round(opts.guard ?? maxGuardStacks * 100)))
       : 0;
   const guardStacks = guard > 0 ? Math.ceil(guard / 100) : 0;
-  const defaultWeapons: readonly WeaponSlotConfig[] = [
-    { weaponId: 'sword', damageType: 'PHYSICAL', actionScript: FALLBACK_ENEMY_ACTION_SCRIPT },
-  ];
+  const defaultWeapons: readonly WeaponSlotConfig[] =
+    opts.role === 'HERO'
+      ? buildDefaultHeroWeapons()
+      : [{ weaponId: 'sword', damageType: 'PHYSICAL', actionScript: FALLBACK_ENEMY_ACTION_SCRIPT }];
+
+  const ownedSigils = opts.ownedSigils ?? {};
+  const sigilAgg = aggregateOwnedSigilDeltas(ownedSigils);
+  const classCritWindow = opts.classId === 'nightblade_calculist' ? 0.03 : 0;
 
   const base: Combatant = {
     id: opts.id,
@@ -106,6 +145,7 @@ export function createCombatant(opts: CreateCombatantOptions): Combatant {
     extraDodgeChance: Math.max(0, opts.extraDodgeChance ?? 0),
     combo: Math.max(0, Math.round(opts.combo ?? 0)),
     cleanSolveCount: Math.max(0, Math.round(opts.cleanSolveCount ?? 0)),
+    cleanSolveStreak: Math.max(0, Math.round(opts.cleanSolveStreak ?? 0)),
     guard,
     guardStacks,
     maxGuardStacks,
@@ -118,17 +158,37 @@ export function createCombatant(opts: CreateCombatantOptions): Combatant {
     previousWeaponSlot: opts.activeWeaponSlot ?? 0,
     statuses: opts.statuses ?? [],
     hardCcCooldownTurns: Math.max(0, opts.hardCcCooldownTurns ?? 0),
-    ownedCritBuffs: opts.ownedCritBuffs ?? [],
+    ownedCritBuffs: opts.ownedCritBuffs ?? sigilAgg.ownedCritBuffs,
     relicIds: opts.relicIds ?? [],
-    hasAsymptote: opts.hasAsymptote ?? false,
-    hasDotCovenant: opts.hasDotCovenant ?? false,
-    hasGrimoireCovenant: opts.hasGrimoireCovenant ?? false,
-    bonusAdditiveDmg: opts.bonusAdditiveDmg ?? 0,
-    bonusCritAdditiveDmg: opts.bonusCritAdditiveDmg ?? 0,
-    lifestealRatio: Math.max(0, opts.lifestealRatio ?? 0),
+    ownedSigils,
+    battleStartShield: Math.max(0, Math.round(opts.battleStartShield ?? sigilAgg.battleStartShield)),
+    battleStartAgility: clampAgilityPips(opts.battleStartAgility ?? sigilAgg.battleStartAgility),
+    shieldGainPct: Math.max(0, opts.shieldGainPct ?? sigilAgg.shieldGainPct),
+    dodgeCapBonus: Math.max(0, opts.dodgeCapBonus ?? sigilAgg.dodgeCapBonus),
+    critLifestealRatio: Math.max(0, opts.critLifestealRatio ?? sigilAgg.critLifestealRatio),
+    extraCritWindow: Math.max(
+      0,
+      opts.extraCritWindow ?? classCritWindow + sigilAgg.extraCritWindow,
+    ),
+    extraHeresyChance: Math.max(0, opts.extraHeresyChance ?? sigilAgg.extraHeresyChance),
+    archHeresyChance: Math.max(0, opts.archHeresyChance ?? sigilAgg.archHeresyChance),
+    playerTurnCount: 0,
+    goldenWardHits: Math.max(0, Math.round(opts.goldenWardHits ?? 0)),
+    cinderVesselStored: Math.max(0, Math.round(opts.cinderVesselStored ?? 0)),
+    quicksilverNextSolveBonus: false,
+    rerolledThisTurn: false,
+    crucibleUsed: false,
+    crucibleDmgTurns: 0,
+    waveStartHooksApplied: opts.waveStartHooksApplied ?? false,
+    hasAsymptote: opts.hasAsymptote ?? readSigilStacks(ownedSigils, 'asymptote') > 0,
+    hasGrimoireCovenant:
+      opts.hasGrimoireCovenant ?? isCovenantCompleteInMap(ownedSigils, 'grimoire'),
+    bonusAdditiveDmg: opts.bonusAdditiveDmg ?? sigilAgg.additiveDmg,
+    bonusCritAdditiveDmg: opts.bonusCritAdditiveDmg ?? sigilAgg.critAdditiveDmg,
+    lifestealRatio: Math.max(0, opts.lifestealRatio ?? sigilAgg.lifestealRatio),
     reflectRatio: Math.max(0, opts.reflectRatio ?? 0),
     lastRitesCharges: Math.max(0, opts.lastRitesCharges ?? 0),
-    lastRitesHealRatio: Math.max(0.05, Math.min(1, opts.lastRitesHealRatio ?? 0.3)),
+    lastRitesHealRatio: Math.max(0.05, Math.min(1, opts.lastRitesHealRatio ?? 0.2)),
     crownUsed: false,
     haltingSealUsed: false,
     invulnerableTurns: Math.max(0, opts.invulnerableTurns ?? 0),
@@ -147,15 +207,44 @@ export function createCombatant(opts: CreateCombatantOptions): Combatant {
   return { ...base, tempo: initialTempo };
 }
 
-export function prepareCombatantsForWave(
+export function applyHeroWaveStartHooks(
   rawHero: Combatant,
-  rawEnemy: Combatant,
   edictIds: readonly EdictId[],
   options?: { readonly resetWaveShield?: boolean | undefined },
-): { readonly player: Combatant; readonly enemy: Combatant } {
+): Combatant {
+  const isWaveAdvance = options?.resetWaveShield === true;
+  const resetBaseline = isWaveAdvance || rawHero.waveStartHooksApplied;
+
+  let hp = rawHero.hp;
+  if (isWaveAdvance && hp > 0 && !edictIds.includes('vigil_of_the_sleepless')) {
+    const waveClearBonus = aggregateOwnedSigilDeltas(rawHero.ownedSigils).healOnWaveClear;
+    if (waveClearBonus > 0) {
+      const scaled = edictIds.includes('fleet_footwork')
+        ? Math.round(waveClearBonus * FLEET_FOOTWORK_GAIN_MULT)
+        : waveClearBonus;
+      hp = Math.min(rawHero.maxHp, hp + Math.max(0, scaled));
+    }
+  }
+
+  const baseShield = resetBaseline ? 0 : clampShield(rawHero.shield, rawHero.maxHp);
+  const baseAgility = resetBaseline ? 0 : clampAgilityPips(rawHero.agility);
+  const baseGoldenWards = resetBaseline ? 0 : Math.max(0, rawHero.goldenWardHits);
+
   let hero: Combatant = {
     ...rawHero,
-    shield: options?.resetWaveShield ? 0 : clampShield(rawHero.shield, rawHero.maxHp),
+    hp,
+    shield: baseShield,
+    agility: clampAgilityPips(baseAgility + rawHero.battleStartAgility),
+    goldenWardHits: hasSigil(rawHero, 'aegis_of_the_martyr')
+      ? Math.max(1, baseGoldenWards)
+      : baseGoldenWards,
+    cleanSolveStreak: isWaveAdvance ? 0 : rawHero.cleanSolveStreak,
+    playerTurnCount: 0,
+    cinderVesselStored: isWaveAdvance ? 0 : rawHero.cinderVesselStored,
+    quicksilverNextSolveBonus: false,
+    rerolledThisTurn: false,
+    crucibleUsed: false,
+    crucibleDmgTurns: 0,
     activeWeaponSlot: 0,
     previousWeaponSlot: 0,
     consecutiveWeaponTurns: 0,
@@ -166,15 +255,30 @@ export function prepareCombatantsForWave(
     bulwarkPrimed: false,
     temperedMarrowBonus: 0,
     axiomTriangles: 0,
-    statuses: options?.resetWaveShield ? [] : rawHero.statuses,
-    hardCcCooldownTurns: options?.resetWaveShield ? 0 : rawHero.hardCcCooldownTurns,
+    statuses: isWaveAdvance ? [] : rawHero.statuses,
+    hardCcCooldownTurns: isWaveAdvance ? 0 : rawHero.hardCcCooldownTurns,
+    waveStartHooksApplied: true,
   };
 
-  if (edictIds.includes('fleet_footwork')) hero = { ...hero, agility: MAX_AGILITY_PIPS };
+  if (edictIds.includes('fleet_footwork')) {
+    hero = { ...hero, agility: MAX_AGILITY_PIPS };
+  }
+  if (hero.battleStartShield > 0) {
+    hero = applyShieldGain(hero, hero.battleStartShield, edictIds).unit;
+  }
   if (hero.relicIds.includes('automatons_heart')) {
     hero = applyShieldGain(hero, Math.round(hero.maxHp * 0.15), edictIds).unit;
   }
-  hero = { ...hero, tempo: getBaseTempoInterval(hero) };
+  return { ...hero, tempo: getBaseTempoInterval(hero) };
+}
+
+export function prepareCombatantsForWave(
+  rawHero: Combatant,
+  rawEnemy: Combatant,
+  edictIds: readonly EdictId[],
+  options?: { readonly resetWaveShield?: boolean | undefined },
+): { readonly player: Combatant; readonly enemy: Combatant } {
+  const hero = applyHeroWaveStartHooks(rawHero, edictIds, options);
 
   let enemy = rawEnemy;
   const isMilestone =

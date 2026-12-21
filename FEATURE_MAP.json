@@ -98,19 +98,27 @@
       "modules": [
         "src/core/combat/combat_types.ts",
         "src/core/combat/fsm.ts",
+        "src/core/combat/sigil_hooks.ts",
+        "src/core/combat/hit_gates.ts",
         "src/core/combat/damage.ts",
         "src/core/combat/statuses.ts",
         "src/core/combat/dot_tick.ts",
         "src/core/combat/tempo.ts",
         "src/core/combat/enemy_ai.ts",
+        "src/core/combat/combat_reactions.ts",
         "src/core/combat/enemy_resolver.ts",
         "src/core/combat/turn_resolver.ts",
         "src/core/combat/combat_factory.ts",
         "src/core/combat/combat_engine.ts"
       ],
       "chart": "docs/battle_fsm.mmd",
-      "tests": "tests/combat.test.ts",
-      "status": "implemented_pass_1c"
+      "tests": [
+        "tests/combat.test.ts",
+        "tests/pass1e1_fixes.test.ts",
+        "tests/covenants_runtime.test.ts",
+        "tests/lone_sigils_runtime.test.ts"
+      ],
+      "status": "implemented_pass_1e_1"
     },
     "progression": {
       "entry": "src/core/progression/sigil_draft.ts",

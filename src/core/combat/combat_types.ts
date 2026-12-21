@@ -151,6 +151,9 @@ export interface WeaponSlotConfig {
   readonly damageType: DamageType;
   readonly actionScript: ActionScript;
   readonly critActionScript?: ActionScript | undefined;
+  readonly grazeActionScript?: ActionScript | undefined;
+  readonly whiffActionScript?: ActionScript | undefined;
+  readonly backlashActionScript?: ActionScript | undefined;
 }
 
 export interface StatusApplicationSpec {
@@ -211,8 +214,25 @@ export interface Combatant {
   readonly hardCcCooldownTurns: number;
   readonly ownedCritBuffs: readonly CritBuffId[];
   readonly relicIds: readonly RelicId[];
+  readonly ownedSigils: Readonly<Record<string, number>>;
+  readonly battleStartShield: number;
+  readonly battleStartAgility: number;
+  readonly shieldGainPct: number;
+  readonly dodgeCapBonus: number;
+  readonly critLifestealRatio: number;
+  readonly extraCritWindow: number;
+  readonly extraHeresyChance: number;
+  readonly archHeresyChance: number;
+  readonly cleanSolveStreak: number;
+  readonly playerTurnCount: number;
+  readonly goldenWardHits: number;
+  readonly cinderVesselStored: number;
+  readonly quicksilverNextSolveBonus: boolean;
+  readonly rerolledThisTurn: boolean;
+  readonly crucibleUsed: boolean;
+  readonly crucibleDmgTurns: number;
+  readonly waveStartHooksApplied: boolean;
   readonly hasAsymptote: boolean;
-  readonly hasDotCovenant: boolean;
   readonly hasGrimoireCovenant: boolean;
   readonly bonusAdditiveDmg: number;
   readonly bonusCritAdditiveDmg: number;
@@ -311,7 +331,10 @@ export interface DotTickStep {
   readonly hpDamage: number;
   readonly totalDamage: number;
   readonly tempoDelayApplied: number;
+  readonly guardDamageDealt: number;
   readonly statusesApplied: readonly StatusId[];
+  readonly isImmune: boolean;
+  readonly isCritTick: boolean;
   readonly wokeSlumber: boolean;
   readonly triggeredLastRites: boolean;
   readonly targetHpAfter: number;
@@ -332,6 +355,7 @@ export interface DotTickResolution {
 export interface PendingTurnEnvelope {
   readonly resolution: TurnResolution;
   readonly committedHitCount: number;
+  readonly actorLastRitesCommitted?: boolean | undefined;
   readonly resolvedPlayer: Combatant;
   readonly resolvedEnemy: Combatant;
   readonly queuedBonusTurnActorId: string | null;

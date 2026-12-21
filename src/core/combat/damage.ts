@@ -3,17 +3,33 @@ import type {
   Combatant,
   CombatantRole,
   DamageType,
-  ResolvedHitGate,
   StatusId,
 } from './combat_types.ts';
+import { applySingleHitDamage } from './hit_gates.ts';
+import {
+  hasCompletedCovenant,
+  hasSigil,
+} from './sigil_hooks.ts';
+
+export {
+  HERETICS_BRAND_RECOIL_MULT,
+  PLAYER_BACKLASH_HP_RATIO,
+  PLAYER_BACKLASH_MIN,
+  applySingleHitDamage,
+  computeBasePlayerBacklash,
+  computeSurviveToReflectDamage,
+  foldExtraHitIntoLastGate,
+  resolveMultiHitGates,
+  resolvePlayerBacklash,
+  splitDamageIntoHits,
+  type HitGatesResolution,
+  type PlayerBacklashResult,
+  type SingleHitOutcome,
+} from './hit_gates.ts';
 
 export const SHIELD_CAP_MULTIPLIER = 2.0;
 export const HERO_MITIGATION_FLOOR = 0.25;
 export const PURSUER_MITIGATION_FLOOR = 0.05;
-
-export const PLAYER_BACKLASH_MIN = 8;
-export const PLAYER_BACKLASH_HP_RATIO = 0.12;
-export const HERETICS_BRAND_RECOIL_MULT = 1.5;
 
 export const COMBO_BASE_CAP = 0.6;
 export const COMBO_ASYMPTOTE_CAP = 0.9;
@@ -33,6 +49,8 @@ export const PIERCE_PEN_BONUS = 20;
 export const AEGIS_INCOMING_MULT = 0.85;
 export const FLEET_FOOTWORK_GAIN_MULT = 0.65;
 export const BLAZE_SHIELD_MULT = 1.75;
+export const INFERNO_BLAZE_SHIELD_MULT = 2.25;
+export const CRUCIBLE_LOW_HP_INCOMING_MULT = 0.9;
 export const AUTOMATONS_HEART_DEF_RES_BONUS = 15;
 export const TEMPERED_MARROW_CAP = 24;
 export const RUNEFIST_SHIELDED_FLAT_REDUCTION = 5;
@@ -60,11 +78,12 @@ export function computeShieldGain(
   edictIds: readonly EdictId[] = [],
 ): number {
   if (!Number.isFinite(rawGain) || rawGain <= 0) return 0;
-  const adjusted =
-    unit.role === 'HERO' && edictIds.includes('fleet_footwork')
-      ? Math.round(rawGain * FLEET_FOOTWORK_GAIN_MULT)
-      : Math.round(rawGain);
-  const nextShield = clampShield(unit.shield + adjusted, unit.maxHp);
+  let adjusted = rawGain;
+  if (unit.shieldGainPct > 0) adjusted *= 1 + unit.shieldGainPct;
+  if (unit.role === 'HERO' && edictIds.includes('fleet_footwork')) {
+    adjusted *= FLEET_FOOTWORK_GAIN_MULT;
+  }
+  const nextShield = clampShield(unit.shield + Math.round(adjusted), unit.maxHp);
   return Math.max(0, nextShield - unit.shield);
 }
 
@@ -84,6 +103,7 @@ export function applyShieldGain(
 export interface HealOutcome {
   readonly unit: Combatant;
   readonly healed: number;
+  readonly overhealShieldGained: number;
   readonly grievousSelfDamage: number;
   readonly triggeredLastRites: boolean;
 }
@@ -97,7 +117,13 @@ export function applyHealingOrSiphon(
   },
 ): HealOutcome {
   if (!Number.isFinite(rawHeal) || rawHeal <= 0 || unit.hp <= 0) {
-    return { unit, healed: 0, grievousSelfDamage: 0, triggeredLastRites: false };
+    return {
+      unit,
+      healed: 0,
+      overhealShieldGained: 0,
+      grievousSelfDamage: 0,
+      triggeredLastRites: false,
+    };
   }
 
   const hasGrievous = hasStatusOnUnit(unit, 'grievous');
@@ -105,20 +131,28 @@ export function applyHealingOrSiphon(
     if (hasGrievous) {
       if (options?.isSiphon === true) {
         const selfDmg = Math.max(1, Math.round(rawHeal * 0.5));
-        const hit = applySingleHitDamage(unit, selfDmg, 'TRUE');
+        const hit = applySingleHitDamage(unit, selfDmg, 'TRUE', 1.0, { ignoreGoldenWard: true });
         return {
           unit: hit.unit,
           healed: 0,
+          overhealShieldGained: 0,
           grievousSelfDamage: selfDmg,
           triggeredLastRites: hit.triggeredLastRites,
         };
       }
-      return { unit, healed: 0, grievousSelfDamage: 0, triggeredLastRites: false };
+      return {
+        unit,
+        healed: 0,
+        overhealShieldGained: 0,
+        grievousSelfDamage: 0,
+        triggeredLastRites: false,
+      };
     }
     const actual = Math.min(unit.maxHp - unit.hp, Math.max(0, Math.round(rawHeal)));
     return {
       unit: actual > 0 ? { ...unit, hp: unit.hp + actual } : unit,
       healed: actual,
+      overhealShieldGained: 0,
       grievousSelfDamage: 0,
       triggeredLastRites: false,
     };
@@ -127,10 +161,27 @@ export function applyHealingOrSiphon(
   let adjusted = rawHeal;
   if (options?.edictIds?.includes('fleet_footwork')) adjusted *= FLEET_FOOTWORK_GAIN_MULT;
   if (hasGrievous) adjusted *= 0.5;
-  const actual = Math.min(unit.maxHp - unit.hp, Math.max(0, Math.round(adjusted)));
+  const roundedHeal = Math.max(0, Math.round(adjusted));
+  const missingHp = Math.max(0, unit.maxHp - unit.hp);
+  const actual = Math.min(missingHp, roundedHeal);
+  let nextUnit: Combatant = actual > 0 ? { ...unit, hp: unit.hp + actual } : unit;
+  let overhealShieldGained = 0;
+  const overheal = Math.max(0, roundedHeal - actual);
+
+  if (overheal > 0 && hasCompletedCovenant(nextUnit, 'leech')) {
+    const shieldAdd =
+      nextUnit.shieldGainPct > 0 ? Math.round(overheal * (1 + nextUnit.shieldGainPct)) : overheal;
+    const nextShield = clampShield(nextUnit.shield + shieldAdd, nextUnit.maxHp);
+    overhealShieldGained = Math.max(0, nextShield - nextUnit.shield);
+    if (overhealShieldGained > 0) {
+      nextUnit = { ...nextUnit, shield: nextShield };
+    }
+  }
+
   return {
-    unit: actual > 0 ? { ...unit, hp: unit.hp + actual } : unit,
+    unit: nextUnit,
     healed: actual,
+    overhealShieldGained,
     grievousSelfDamage: 0,
     triggeredLastRites: false,
   };
@@ -246,6 +297,7 @@ export interface FullStrikeDamageInput extends DamageStackInput {
   readonly defender: Combatant;
   readonly damageType: DamageType;
   readonly hitCount: number;
+  readonly isUltimate?: boolean | undefined;
   readonly edictIds?: readonly EdictId[] | undefined;
   readonly forceZeroPen?: boolean | undefined;
 }
@@ -258,6 +310,7 @@ export interface FullStrikeDamageResult {
   readonly mitigationMult: number;
   readonly totalDamage: number;
   readonly bulwarkShieldConverted: number;
+  readonly bulwarkConsumed: boolean;
 }
 
 export function computeStrikeDamage(input: FullStrikeDamageInput): FullStrikeDamageResult {
@@ -271,6 +324,7 @@ export function computeStrikeDamage(input: FullStrikeDamageInput): FullStrikeDam
       mitigationMult: 0,
       totalDamage: 0,
       bulwarkShieldConverted: 0,
+      bulwarkConsumed: false,
     };
   }
 
@@ -294,16 +348,25 @@ export function computeStrikeDamage(input: FullStrikeDamageInput): FullStrikeDam
     input.defender.role,
   );
   const aegisMult = hasStatusOnUnit(input.defender, 'aegis') ? AEGIS_INCOMING_MULT : 1.0;
+  const crucibleMult =
+    hasSigil(input.defender, 'covenant_crucible_2') &&
+    input.defender.hp < input.defender.maxHp * 0.5
+      ? CRUCIBLE_LOW_HP_INCOMING_MULT
+      : 1.0;
 
-  let mitigated = Math.max(1, Math.round(preMitDamage * mitigationMult * aegisMult));
+  let mitigated = Math.max(1, Math.round(preMitDamage * mitigationMult * aegisMult * crucibleMult));
   if (input.defender.classId === 'runefist_ascetic' && input.defender.shield > 0) {
-    mitigated = Math.max(1, mitigated - RUNEFIST_SHIELDED_FLAT_REDUCTION * Math.max(1, input.hitCount));
+    const reductionHits = input.isUltimate === true ? 1 : Math.max(1, input.hitCount);
+    mitigated = Math.max(1, mitigated - RUNEFIST_SHIELDED_FLAT_REDUCTION * reductionHits);
   }
 
   let bulwarkShieldConverted = 0;
+  let bulwarkConsumed = false;
   if (input.defender.bulwarkPrimed) {
-    bulwarkShieldConverted = Math.floor(mitigated * 0.5);
-    mitigated = Math.max(1, mitigated - bulwarkShieldConverted);
+    const half = Math.floor(mitigated * 0.5);
+    bulwarkShieldConverted = Math.max(1, half);
+    mitigated = Math.max(1, mitigated - half);
+    bulwarkConsumed = true;
   }
 
   return {
@@ -314,271 +377,6 @@ export function computeStrikeDamage(input: FullStrikeDamageInput): FullStrikeDam
     mitigationMult,
     totalDamage: mitigated,
     bulwarkShieldConverted,
-  };
-}
-
-export function splitDamageIntoHits(totalDamage: number, weights: readonly number[]): number[] {
-  const cleanTotal = Math.max(0, Math.round(totalDamage));
-  const n = weights.length;
-  if (n === 0) return cleanTotal > 0 ? [cleanTotal] : [];
-  if (n === 1) return [cleanTotal];
-  if (cleanTotal === 0) return weights.map(() => 0);
-  if (cleanTotal < n) return weights.map((_, idx) => (idx >= n - cleanTotal ? 1 : 0));
-
-  const hits: number[] = [];
-  let allocated = 0;
-  for (let i = 0; i < n - 1; i += 1) {
-    const maxAllowed = cleanTotal - allocated - (n - 1 - i);
-    const weighted = Math.max(1, Math.floor(cleanTotal * (weights[i] ?? 0)));
-    const hitDmg = Math.max(1, Math.min(maxAllowed, weighted));
-    hits.push(hitDmg);
-    allocated += hitDmg;
-  }
-  hits.push(cleanTotal - allocated);
-  return hits;
-}
-
-export interface SingleHitOutcome {
-  readonly unit: Combatant;
-  readonly shieldAbsorbed: number;
-  readonly hpDamage: number;
-  readonly silverBlock: boolean;
-  readonly shieldBroken: boolean;
-  readonly triggeredLastRites: boolean;
-  readonly isLethalHit: boolean;
-}
-
-export function applySingleHitDamage(
-  target: Combatant,
-  hitDamage: number,
-  damageType: DamageType,
-  shieldDamageMultiplier = 1.0,
-): SingleHitOutcome {
-  const cleanDmg = Math.max(0, Math.round(hitDamage));
-  if (cleanDmg === 0 || target.hp <= 0) {
-    return {
-      unit: target,
-      shieldAbsorbed: 0,
-      hpDamage: 0,
-      silverBlock: false,
-      shieldBroken: false,
-      triggeredLastRites: false,
-      isLethalHit: false,
-    };
-  }
-
-  let shieldAbsorbed = 0;
-  let hpDamage = cleanDmg;
-  let nextShield = target.shield;
-
-  if (damageType !== 'TRUE' && target.shield > 0) {
-    if (shieldDamageMultiplier === 1.0) {
-      shieldAbsorbed = Math.min(target.shield, cleanDmg);
-      hpDamage = cleanDmg - shieldAbsorbed;
-      nextShield = target.shield - shieldAbsorbed;
-    } else {
-      const scaledShieldDmg = Math.round(cleanDmg * shieldDamageMultiplier);
-      if (scaledShieldDmg <= target.shield) {
-        shieldAbsorbed = scaledShieldDmg;
-        hpDamage = 0;
-        nextShield = target.shield - shieldAbsorbed;
-      } else {
-        shieldAbsorbed = target.shield;
-        hpDamage = Math.max(0, Math.round(cleanDmg - target.shield / shieldDamageMultiplier));
-        nextShield = 0;
-      }
-    }
-  }
-
-  const silverBlock = cleanDmg > 0 && hpDamage === 0 && shieldAbsorbed > 0;
-  const shieldBroken = target.shield > 0 && nextShield === 0;
-  const rawNextHp = Math.max(0, target.hp - hpDamage);
-  const droppedToZero = target.hp > 0 && rawNextHp === 0;
-
-  if (droppedToZero && target.lastRitesCharges > 0) {
-    const revivedHp = Math.min(
-      target.maxHp,
-      Math.max(1, Math.round(target.maxHp * target.lastRitesHealRatio)),
-    );
-    return {
-      unit: {
-        ...target,
-        hp: revivedHp,
-        shield: nextShield,
-        lastRitesCharges: target.lastRitesCharges - 1,
-      },
-      shieldAbsorbed,
-      hpDamage,
-      silverBlock,
-      shieldBroken,
-      triggeredLastRites: true,
-      isLethalHit: false,
-    };
-  }
-
-  return {
-    unit: { ...target, hp: rawNextHp, shield: nextShield },
-    shieldAbsorbed,
-    hpDamage,
-    silverBlock,
-    shieldBroken,
-    triggeredLastRites: false,
-    isLethalHit: droppedToZero,
-  };
-}
-
-export interface HitGatesResolution {
-  readonly targetAfter: Combatant;
-  readonly gates: readonly ResolvedHitGate[];
-  readonly totalHpDamage: number;
-  readonly totalShieldAbsorbed: number;
-  readonly nonLethalPostMitTaken: number;
-  readonly triggeredLastRites: boolean;
-  readonly isLethal: boolean;
-}
-
-export function resolveMultiHitGates(
-  target: Combatant,
-  totalDamage: number,
-  damageType: DamageType,
-  hitSpecs: readonly { readonly t: number; readonly dmgWeight: number }[],
-  preExistingImmune = false,
-): HitGatesResolution {
-  const specs = hitSpecs.length > 0 ? hitSpecs : [{ t: 0, dmgWeight: 1.0 }];
-  const splitDamages = splitDamageIntoHits(totalDamage, specs.map((h) => h.dmgWeight));
-
-  let working = target;
-  const gates: ResolvedHitGate[] = [];
-  let totalHpDamage = 0;
-  let totalShieldAbsorbed = 0;
-  let nonLethalPostMitTaken = 0;
-  let anyLastRites = false;
-  let lastRitesImmunityActive = preExistingImmune;
-
-  for (let i = 0; i < specs.length; i += 1) {
-    if (lastRitesImmunityActive) {
-      gates.push({
-        hitIndex: i,
-        t: specs[i]?.t ?? 0,
-        damage: 0,
-        shieldAbsorbed: 0,
-        hpDamage: 0,
-        silverBlock: false,
-        shieldBroken: false,
-        isImmune: true,
-        triggeredLastRites: false,
-        targetHpAfter: working.hp,
-        targetShieldAfter: working.shield,
-        isLethalHit: false,
-      });
-      continue;
-    }
-
-    const dmg = splitDamages[i] ?? 0;
-    const wasAlive = working.hp > 0;
-    const step = applySingleHitDamage(working, dmg, damageType);
-    working = step.unit;
-
-    totalHpDamage += step.hpDamage;
-    totalShieldAbsorbed += step.shieldAbsorbed;
-    if (step.triggeredLastRites) {
-      anyLastRites = true;
-      lastRitesImmunityActive = true;
-    }
-    if (wasAlive && !step.isLethalHit && !step.triggeredLastRites) {
-      nonLethalPostMitTaken += dmg;
-    }
-
-    gates.push({
-      hitIndex: i,
-      t: specs[i]?.t ?? 0,
-      damage: dmg,
-      shieldAbsorbed: step.shieldAbsorbed,
-      hpDamage: step.hpDamage,
-      silverBlock: step.silverBlock,
-      shieldBroken: step.shieldBroken,
-      isImmune: false,
-      triggeredLastRites: step.triggeredLastRites,
-      targetHpAfter: working.hp,
-      targetShieldAfter: working.shield,
-      isLethalHit: step.isLethalHit,
-    });
-  }
-
-  return {
-    targetAfter: working,
-    gates,
-    totalHpDamage,
-    totalShieldAbsorbed,
-    nonLethalPostMitTaken,
-    triggeredLastRites: anyLastRites,
-    isLethal: working.hp <= 0,
-  };
-}
-
-export function computeSurviveToReflectDamage(
-  defenderAfterHits: Combatant,
-  nonLethalPostMitTaken: number,
-  hadAnyLethalOrRevive: boolean,
-  isPlayerBacklash: boolean,
-): number {
-  if (
-    isPlayerBacklash ||
-    defenderAfterHits.hp <= 0 ||
-    hadAnyLethalOrRevive ||
-    nonLethalPostMitTaken <= 0
-  ) {
-    return 0;
-  }
-  const ratio =
-    defenderAfterHits.classId === 'vengeful_justiciar'
-      ? Math.max(0.3, defenderAfterHits.reflectRatio)
-      : defenderAfterHits.reflectRatio;
-  return ratio > 0 ? Math.max(1, Math.round(nonLethalPostMitTaken * ratio)) : 0;
-}
-
-export interface PlayerBacklashResult {
-  readonly playerAfter: Combatant;
-  readonly recoilDamage: number;
-  readonly shieldShattered: number;
-  readonly shieldAbsorbed: number;
-  readonly hpDamage: number;
-  readonly triggeredLastRites: boolean;
-  readonly isLethal: boolean;
-}
-
-export function computeBasePlayerBacklash(maxHp: number): number {
-  return Math.max(PLAYER_BACKLASH_MIN, Math.round(Math.max(1, maxHp) * PLAYER_BACKLASH_HP_RATIO));
-}
-
-export function resolvePlayerBacklash(
-  player: Combatant,
-  edictIds: readonly EdictId[] = [],
-): PlayerBacklashResult {
-  const baseRecoil = computeBasePlayerBacklash(player.maxHp);
-  if (edictIds.includes('heretics_brand')) {
-    const recoilDamage = Math.round(baseRecoil * HERETICS_BRAND_RECOIL_MULT);
-    const shieldShattered = player.shield;
-    const hit = applySingleHitDamage({ ...player, shield: 0 }, recoilDamage, 'TRUE');
-    return {
-      playerAfter: hit.unit,
-      recoilDamage,
-      shieldShattered,
-      shieldAbsorbed: 0,
-      hpDamage: hit.hpDamage,
-      triggeredLastRites: hit.triggeredLastRites,
-      isLethal: hit.unit.hp <= 0,
-    };
-  }
-
-  const hit = applySingleHitDamage(player, baseRecoil, 'PHYSICAL');
-  return {
-    playerAfter: hit.unit,
-    recoilDamage: baseRecoil,
-    shieldShattered: 0,
-    shieldAbsorbed: hit.shieldAbsorbed,
-    hpDamage: hit.hpDamage,
-    triggeredLastRites: hit.triggeredLastRites,
-    isLethal: hit.unit.hp <= 0,
+    bulwarkConsumed,
   };
 }

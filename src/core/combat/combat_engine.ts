@@ -17,6 +17,8 @@ import type {
   DispatchResult,
 } from './combat_types.ts';
 import { assertTransition } from './fsm.ts';
+import { commitHitGateOnState, emitRemainingCinematicEvents } from './hit_gates.ts';
+import { hasCompletedCovenant, hasSigil } from './sigil_hooks.ts';
 import {
   consumeTurnSkipHardCc,
   decayTurnEndStatuses,
@@ -30,6 +32,7 @@ import {
 } from './tempo.ts';
 import {
   checkCrownOfStolenHours,
+  checkCrucibleCovenant,
   clampAgilityPips,
   precomputeEnemyTurn,
   precomputePlayerTurn,
@@ -37,6 +40,7 @@ import {
 } from './turn_resolver.ts';
 
 export {
+  applyHeroWaveStartHooks,
   createBattleState,
   createCombatant,
   prepareCombatantsForWave,
@@ -67,6 +71,7 @@ function transitionPhase(
 function rollTurnProblem(
   state: BattleState,
   rng: SeededRng,
+  actor: Combatant,
   opponentChargingUltimate: boolean,
 ): { readonly problem: MathProblem; readonly history: readonly string[] } {
   const problem = generateProblem({
@@ -77,6 +82,8 @@ function rollTurnProblem(
     historyBuffer: state.problemHistory,
     previousTurnWasHeresy: state.previousTurnWasHeresy,
     forceUltimateHeresy: opponentChargingUltimate,
+    extraHeresyChance: actor.extraHeresyChance,
+    archHeresyChance: actor.archHeresyChance,
   });
   return { problem, history: appendProblemHistory(state.problemHistory, problem.dedupKey) };
 }
@@ -180,10 +187,13 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       const rng = new SeededRng(state.rngState);
       const isPlayerTurn = state.activeActorId !== state.enemy.id;
       const activeBefore = isPlayerTurn ? state.player : state.enemy;
-      const passiveUnit = isPlayerTurn ? state.enemy : state.player;
+      const passiveBefore = isPlayerTurn ? state.enemy : state.player;
 
-      const dotOut = resolveDotTick(activeBefore, state.edictIds);
+      const dotOut = resolveDotTick(activeBefore, state.edictIds, { opponent: passiveBefore, rng });
       let activeAfter = syncUnitTempoForLiveSpd(activeBefore, dotOut.unit);
+      const passiveAfter = dotOut.opponent
+        ? syncUnitTempoForLiveSpd(passiveBefore, dotOut.opponent)
+        : passiveBefore;
       events.push({ type: 'DOT_TICK_RESOLVED', resolution: dotOut.resolution });
 
       for (const step of dotOut.resolution.steps) {
@@ -191,10 +201,17 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           events.push({
             type: 'LAST_RITES_TRIGGERED',
             unitId: activeAfter.id,
-            revivedHp: activeAfter.hp,
+            revivedHp: step.targetHpAfter,
             remainingCharges: activeAfter.lastRitesCharges,
           });
         }
+      }
+      if (dotOut.guardBrokenByBlight) {
+        events.push({
+          type: 'GUARD_BROKEN',
+          targetId: activeAfter.id,
+          titansBurstDamage: dotOut.blightGuardBreakBurst ?? 0,
+        });
       }
       if (dotOut.guardRecoveredOnExpiry) {
         events.push({
@@ -212,7 +229,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       ): DispatchResult => ({
         nextState: {
           ...state,
-          ...assignUnits(isPlayerTurn, activeUnit, passiveUnit),
+          ...assignUnits(isPlayerTurn, activeUnit, passiveAfter),
           phase: transitionPhase(state.phase, targetPhase, events),
           rngState: rng.getState(),
           lastDotResolution: dotOut.resolution,
@@ -227,6 +244,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
         return finishDotPhase('DEATH_COLLAPSE', activeAfter, { outcome });
       }
 
+      activeAfter = checkCrucibleCovenant(activeAfter, state.edictIds).unit;
       let queuedBonus = state.queuedBonusTurnActorId;
       const crown = checkCrownOfStolenHours(activeAfter, state.edictIds);
       activeAfter = crown.unit;
@@ -272,11 +290,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
         activeAfter = decayTurnEndStatuses(ccSkip.unit, { skippedByHardCc: true });
         activeAfter = { ...activeAfter, tempo: computePostTurnTempo(activeAfter, 0) };
         const reason =
-          ccSkip.skippedBy === 'torpor'
-            ? 'TORPOR'
-            : ccSkip.skippedBy === 'slumber'
-              ? 'SLUMBER'
-              : 'STUN';
+          ccSkip.skippedBy === 'torpor' ? 'TORPOR' : ccSkip.skippedBy === 'slumber' ? 'SLUMBER' : 'STUN';
         events.push({ type: 'TURN_SKIPPED', actorId: activeAfter.id, reason });
         return finishDotPhase('TURN_STEP', activeAfter, {
           turnNumber: state.turnNumber + 1,
@@ -285,14 +299,12 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       }
 
       if (activeAfter.role === 'HERO') {
-        return finishDotPhase('WEAPON_SWAP', activeAfter, {
-          queuedBonusTurnActorId: queuedBonus,
-        });
+        return finishDotPhase('WEAPON_SWAP', activeAfter, { queuedBonusTurnActorId: queuedBonus });
       }
 
       const pending = precomputeEnemyTurn({
         enemy: activeAfter,
-        player: passiveUnit,
+        player: passiveAfter,
         edictIds: state.edictIds,
         rng,
         queuedBonusTurnActorId: queuedBonus,
@@ -312,7 +324,15 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       const opponent = isPlayerSlot ? state.enemy : state.player;
 
       const swap = resolveHybridWeaponSwap(actorBefore, rng, state.edictIds);
-      let actorAfter = swap.actor;
+      const nextTurnIdx = swap.actor.playerTurnCount + 1;
+      const martyrProc =
+        hasSigil(swap.actor, 'aegis_of_the_martyr') && nextTurnIdx % 5 === 0 ? 1 : 0;
+      let actorAfter: Combatant = {
+        ...swap.actor,
+        playerTurnCount: nextTurnIdx,
+        goldenWardHits: swap.actor.goldenWardHits + martyrProc,
+        rerolledThisTurn: false,
+      };
       events.push({
         type: 'WEAPON_SWAPPED',
         actorId: actorAfter.id,
@@ -334,8 +354,9 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           events.push({ type: 'SOUL_BLEED_TICK', actorId: actorAfter.id, hpLost: lost, hpAfter: nextHp });
         }
       }
+      actorAfter = checkCrucibleCovenant(actorAfter, state.edictIds).unit;
 
-      const rolled = rollTurnProblem(state, rng, opponent.chargingUltimate);
+      const rolled = rollTurnProblem(state, rng, actorAfter, opponent.chargingUltimate);
       events.push({ type: 'PROBLEM_GENERATED', actorId: actorAfter.id, problem: rolled.problem });
       const nextPhase = transitionPhase(state.phase, 'PLAYER_TURN', events);
       return {
@@ -357,14 +378,15 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       }
       const rng = new SeededRng(state.rngState);
       const isPlayerSlot = state.activeActorId !== state.enemy.id;
-      const actor = isPlayerSlot ? state.player : state.enemy;
+      const actor = { ...(isPlayerSlot ? state.player : state.enemy), rerolledThisTurn: true };
       const opponent = isPlayerSlot ? state.enemy : state.player;
-      const rolled = rollTurnProblem(state, rng, opponent.chargingUltimate);
+      const rolled = rollTurnProblem(state, rng, actor, opponent.chargingUltimate);
       const remainingRerolls = state.activeVerbs.rerolls - 1;
       events.push({ type: 'REROLL_USED', actorId: actor.id, remainingRerolls, problem: rolled.problem });
       return {
         nextState: {
           ...state,
+          ...assignUnits(isPlayerSlot, actor, opponent),
           rngState: rng.getState(),
           activeProblem: rolled.problem,
           problemHistory: rolled.history,
@@ -389,12 +411,12 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       let problem = state.activeProblem;
       let history = state.problemHistory;
       if (!problem) {
-        const rolled = rollTurnProblem(state, rng, target.chargingUltimate);
+        const rolled = rollTurnProblem(state, rng, actor, target.chargingUltimate);
         problem = rolled.problem;
         history = rolled.history;
       }
 
-      const extraCritWindow = actor.classId === 'nightblade_calculist' ? 0.03 : 0;
+      const extraCritWindow = actor.extraCritWindow;
       let skipMode: SkipResolutionMode | null = null;
       let rawInput = problem.expectedRaw;
       let elapsedSec = problem.timeLimitSec * 0.5;
@@ -403,7 +425,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       if (cmd.type === 'USE_SKIP') {
         skipMode = cmd.autoOnTimeout
           ? 'TIMEOUT_AUTO_GRAZE'
-          : actor.hasGrimoireCovenant
+          : hasCompletedCovenant(actor, 'grimoire')
             ? 'MANUAL_GRIMOIRE_CRIT'
             : 'MANUAL_NORMAL';
         if (cmd.autoOnTimeout) elapsedSec = problem.timeLimitSec;
@@ -426,7 +448,12 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           !actor.haltingSealUsed
         ) {
           const actorSealed: Combatant = { ...actor, haltingSealUsed: true };
-          const fresh = rollTurnProblem({ ...state, problemHistory: history }, rng, target.chargingUltimate);
+          const fresh = rollTurnProblem(
+            { ...state, problemHistory: history },
+            rng,
+            actorSealed,
+            target.chargingUltimate,
+          );
           events.push({ type: 'HALTING_SEAL_TRIGGERED', actorId: actor.id, problem: fresh.problem });
           return {
             nextState: {
@@ -440,7 +467,13 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
           };
         }
 
-        if (timedOut && !previewEval.isCorrect && state.activeVerbs.skips > 0) {
+        if (
+          timedOut &&
+          !previewEval.isCorrect &&
+          rawInput.trim() === '' &&
+          previewEval.sanitized.isEmpty &&
+          state.activeVerbs.skips > 0
+        ) {
           skipMode = 'TIMEOUT_AUTO_GRAZE';
         }
       }
@@ -502,37 +535,8 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       if (state.phase !== 'ACTION_CINEMATIC' || state.pendingResolution === null) {
         return { nextState: state, events };
       }
-      const pending = state.pendingResolution;
-      const gate = pending.resolution.hits[cmd.hitIndex];
-      if (!gate || cmd.hitIndex < pending.committedHitCount) {
-        return { nextState: state, events };
-      }
-
-      const targetId = pending.resolution.targetId;
-      const hitsPlayer = targetId === state.player.id;
-      const targetBefore = hitsPlayer ? state.player : state.enemy;
-      const updatedTarget: Combatant = {
-        ...targetBefore,
-        hp: gate.targetHpAfter,
-        shield: gate.targetShieldAfter,
-      };
-
-      events.push({ type: 'HIT_GATE_COMMITTED', targetId, gate });
-      if (gate.triggeredLastRites) {
-        events.push({
-          type: 'LAST_RITES_TRIGGERED',
-          unitId: targetId,
-          revivedHp: gate.targetHpAfter,
-          remainingCharges: Math.max(0, targetBefore.lastRitesCharges - 1),
-        });
-      }
-
       return {
-        nextState: {
-          ...state,
-          ...assignUnits(hitsPlayer, updatedTarget, hitsPlayer ? state.enemy : state.player),
-          pendingResolution: { ...pending, committedHitCount: cmd.hitIndex + 1 },
-        },
+        nextState: commitHitGateOnState(state, state.pendingResolution, cmd.hitIndex, events),
         events,
       };
     }
@@ -546,34 +550,7 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
       }
 
       const { resolution, resolvedPlayer, resolvedEnemy } = pending;
-      for (let i = pending.committedHitCount; i < resolution.hits.length; i += 1) {
-        const gate = resolution.hits[i]!;
-        events.push({ type: 'HIT_GATE_COMMITTED', targetId: resolution.targetId, gate });
-        if (gate.triggeredLastRites) {
-          const revivedUnit = resolution.targetId === resolvedPlayer.id ? resolvedPlayer : resolvedEnemy;
-          events.push({
-            type: 'LAST_RITES_TRIGGERED',
-            unitId: resolution.targetId,
-            revivedHp: gate.targetHpAfter,
-            remainingCharges: revivedUnit.lastRitesCharges,
-          });
-        }
-      }
-
-      if (resolution.guardBroken) {
-        events.push({
-          type: 'GUARD_BROKEN',
-          targetId: resolution.targetId,
-          titansBurstDamage: resolution.bonusTrueDamage,
-        });
-      }
-      if (resolution.triggeredCrownOfStolenHours && pending.queuedBonusTurnActorId !== null) {
-        events.push({
-          type: 'CROWN_BONUS_TURN_GRANTED',
-          unitId: pending.queuedBonusTurnActorId,
-          healedAmount: resolution.actorHeal,
-        });
-      }
+      emitRemainingCinematicEvents(pending, events);
 
       if (resolvedPlayer.hp <= 0 || resolvedEnemy.hp <= 0) {
         const playerFallen = resolvedPlayer.hp <= 0;

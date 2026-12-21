@@ -9,14 +9,18 @@ import {
 } from '../../data/sigils.ts';
 import { buildClassWeaponSlots, getClassById } from '../../data/classes.ts';
 import { getEnemyRankForWave, getSubRound } from '../../data/enemies/scaling_curves.ts';
-import { createCombatant } from '../combat/combat_factory.ts';
+import { applyHeroWaveStartHooks, createCombatant } from '../combat/combat_factory.ts';
 import type {
   ActiveVerbsState,
   ClassId,
   Combatant,
-  CritBuffId,
   RelicId,
 } from '../combat/combat_types.ts';
+import { applyHealingOrSiphon } from '../combat/damage.ts';
+import {
+  aggregateOwnedSigilDeltas,
+  computeSingleSigilPickupHeal,
+} from '../combat/sigil_hooks.ts';
 import type { SeededRng } from '../rng.ts';
 import type { EdictId } from '../types.ts';
 
@@ -75,9 +79,7 @@ export function getCovenantCap(isEndless: boolean): number {
 }
 
 export function getMaxRedrawsPerRun(owned: OwnedSigilMap): number {
-  return getOwnedSigilCount(owned, 'fate_weaver') > 0
-    ? FATE_WEAVER_REDRAWS_PER_RUN
-    : BASE_REDRAWS_PER_RUN;
+  return BASE_REDRAWS_PER_RUN + aggregateOwnedSigilDeltas(owned).extraRedraws;
 }
 
 export function getLastRitesReviveRatio(owned: OwnedSigilMap): number {
@@ -290,12 +292,20 @@ export function redrawSigilDraft(
   return { offer: nextOffer, consumedRedraw: true };
 }
 
+export interface SigilPickupHeroContext {
+  readonly currentHp?: number | undefined;
+  readonly maxHpAfter?: number | undefined;
+  readonly edictIds?: readonly EdictId[] | undefined;
+}
+
 export interface PickSigilResult {
   readonly owned: OwnedSigilMap;
   readonly picked: SigilDefinition;
   readonly completedCovenant: CovenantId | null;
   readonly remainingRedraws: number;
   readonly verbs: RunVerbsState;
+  readonly pickupHeal: number;
+  readonly hpAfterPickup: number | null;
 }
 
 export function applySigilPick(
@@ -303,6 +313,7 @@ export function applySigilPick(
   sigilId: string,
   remainingRedraws: number,
   verbs: RunVerbsState,
+  heroContext?: SigilPickupHeroContext,
 ): PickSigilResult {
   const sigil = SIGILS_BY_ID[sigilId];
   if (!sigil) {
@@ -334,12 +345,44 @@ export function applySigilPick(
   const rerolls = Math.min(maxRerolls, verbs.rerolls + (sigil.effect.rerollNow ?? 0));
   const skips = Math.min(maxSkips, verbs.skips + (sigil.effect.skipNow ?? 0));
 
+  const pickupHeal = computeSingleSigilPickupHeal(sigil, heroContext?.edictIds ?? []);
+  let hpAfterPickup: number | null = null;
+  if (heroContext?.currentHp !== undefined) {
+    const baseHp = Math.max(1, Math.round(heroContext.currentHp));
+    const unclamped = baseHp + pickupHeal;
+    hpAfterPickup =
+      heroContext.maxHpAfter !== undefined
+        ? Math.min(Math.max(1, Math.round(heroContext.maxHpAfter)), unclamped)
+        : unclamped;
+  }
+
   return {
     owned: nextOwned,
     picked: sigil,
     completedCovenant,
     remainingRedraws: nextRedraws,
     verbs: { rerolls, skips, maxRerolls, maxSkips },
+    pickupHeal,
+    hpAfterPickup,
+  };
+}
+
+export function applySigilPickupToCombatant(
+  hero: Combatant,
+  sigilId: string,
+  edictIds: readonly EdictId[] = [],
+): { readonly hero: Combatant; readonly healed: number; readonly overhealShieldGained: number } {
+  const sigil = SIGILS_BY_ID[sigilId];
+  if (!sigil) throw new Error(`Unknown sigilId "${sigilId}"`);
+  const rawPickupHeal = sigil.effect.healOnPickup ?? 0;
+  if (rawPickupHeal <= 0) {
+    return { hero, healed: 0, overhealShieldGained: 0 };
+  }
+  const res = applyHealingOrSiphon(hero, rawPickupHeal, { edictIds });
+  return {
+    hero: res.unit,
+    healed: res.healed,
+    overhealShieldGained: res.overhealShieldGained,
   };
 }
 
@@ -349,22 +392,19 @@ export function applyWaveClearVerbRefills(
   completedBattles: number,
 ): RunVerbsState {
   if (completedBattles <= 0) return verbs;
+  const agg = aggregateOwnedSigilDeltas(owned);
   let addReroll = 0;
   let addSkip = 0;
 
-  if (getOwnedSigilCount(owned, 'omni_grimoire') > 0 && completedBattles % 2 === 0) {
-    addReroll += 1;
-    addSkip += 1;
+  for (const r of agg.rerollRefillCadences) {
+    if (r.everyBattles > 0 && completedBattles % r.everyBattles === 0) {
+      addReroll += r.stacks;
+    }
   }
-  if (getOwnedSigilCount(owned, 'covenant_grimoire_3') > 0 && completedBattles % 3 === 0) {
-    addReroll += 1;
-    addSkip += 1;
-  }
-  if (getOwnedSigilCount(owned, 'scholars_quill') > 0 && completedBattles % 4 === 0) {
-    addReroll += 1;
-  }
-  if (getOwnedSigilCount(owned, 'heretics_step') > 0 && completedBattles % 4 === 0) {
-    addSkip += 1;
+  for (const s of agg.skipRefillCadences) {
+    if (s.everyBattles > 0 && completedBattles % s.everyBattles === 0) {
+      addSkip += s.stacks;
+    }
   }
 
   return {
@@ -394,53 +434,11 @@ export function buildHeroFromLoadout(input: {
   readonly lastRitesSpent?: boolean | undefined;
 }): HeroBuildSnapshot {
   const cls = getClassById(input.classId);
-  let flatHp = cls.stats.hp;
-  let maxHpPct = 0;
-  let atk = cls.stats.atk;
-  let def = cls.stats.def;
-  let res = cls.stats.res;
-  let pen = cls.stats.pen;
-  let spd = cls.stats.spd;
-  let battleStartShield = 0;
-  let battleStartAgility = 0;
-  let bonusAdditiveDmg = 0;
-  let bonusCritAdditiveDmg = 0;
-  let lifestealRatio = 0;
-  let extraDodgeChance = 0;
-  let waveClearBonusHeal = 0;
-  let extraCritWindow = cls.extraCritWindow;
-  let extraHeresyChance = 0;
-  let archHeresyChance = 0;
-  const ownedCritBuffs: CritBuffId[] = [];
+  const agg = aggregateOwnedSigilDeltas(input.ownedSigils);
 
-  for (const sigil of ALL_SIGILS) {
-    const stacks = getOwnedSigilCount(input.ownedSigils, sigil.id);
-    if (stacks <= 0) continue;
-    const eff = sigil.effect;
-    if (eff.maxHp) flatHp += eff.maxHp * stacks;
-    if (eff.maxHpPct) maxHpPct += eff.maxHpPct * stacks;
-    if (eff.atk) atk += eff.atk * stacks;
-    if (eff.def) def += eff.def * stacks;
-    if (eff.res) res += eff.res * stacks;
-    if (eff.pen) pen += eff.pen * stacks;
-    if (eff.spd) spd += eff.spd * stacks;
-    if (eff.battleStartShield) battleStartShield += eff.battleStartShield * stacks;
-    if (eff.battleStartAgility) battleStartAgility += eff.battleStartAgility * stacks;
-    if (eff.additiveDmg) bonusAdditiveDmg += eff.additiveDmg * stacks;
-    if (eff.critAdditiveDmg) bonusCritAdditiveDmg += eff.critAdditiveDmg * stacks;
-    if (eff.lifestealRatio) lifestealRatio += eff.lifestealRatio * stacks;
-    if (eff.dodgeCapBonus) extraDodgeChance += eff.dodgeCapBonus * stacks;
-    if (eff.healOnWaveClear) waveClearBonusHeal += eff.healOnWaveClear * stacks;
-    if (eff.extraCritWindow) extraCritWindow += eff.extraCritWindow * stacks;
-    if (eff.extraHeresyChance) extraHeresyChance += eff.extraHeresyChance * stacks;
-    if (eff.archHeresyChance) archHeresyChance += eff.archHeresyChance * stacks;
-    if (eff.critBuffUnlock && !ownedCritBuffs.includes(eff.critBuffUnlock)) {
-      ownedCritBuffs.push(eff.critBuffUnlock);
-    }
-  }
-
+  const flatHp = cls.stats.hp + agg.maxHp;
   const bloodTitheMult = input.edictIds.includes('blood_tithe') ? 0.8 : 1.0;
-  const maxHp = Math.max(1, Math.round(flatHp * (1 + maxHpPct) * bloodTitheMult));
+  const maxHp = Math.max(1, Math.round(flatHp * (1 + agg.maxHpPct) * bloodTitheMult));
   const hp =
     input.currentHp !== undefined
       ? Math.max(1, Math.min(maxHp, Math.round(input.currentHp)))
@@ -448,28 +446,14 @@ export function buildHeroFromLoadout(input: {
 
   const progress = getCovenantProgress(input.ownedSigils);
   const completed = progress.completed;
-  const hasDotCovenant =
-    completed.includes('inferno') ||
-    completed.includes('flayer') ||
-    completed.includes('apothecary') ||
-    completed.includes('plaguebearer');
   const hasGrimoireCovenant = completed.includes('grimoire');
   const hasAsymptote = getOwnedSigilCount(input.ownedSigils, 'asymptote') > 0;
   const lastRitesRatio = getLastRitesReviveRatio(input.ownedSigils);
   const lastRitesCharges =
     lastRitesRatio > 0 && input.lastRitesSpent !== true ? 1 : 0;
+  const extraCritWindow = cls.extraCritWindow + agg.extraCritWindow;
 
-  if (completed.includes('lantern')) {
-    bonusAdditiveDmg += 0.15;
-  }
-  if (completed.includes('axiom')) {
-    bonusAdditiveDmg += 0.1;
-  }
-  if (getOwnedSigilCount(input.ownedSigils, 'covenant_eclipse_1') > 0) {
-    bonusAdditiveDmg += 0.08;
-  }
-
-  const combatant = createCombatant({
+  const rawCombatant = createCombatant({
     id: `hero_${cls.id}`,
     name: cls.name,
     role: 'HERO',
@@ -477,38 +461,49 @@ export function buildHeroFromLoadout(input: {
     classId: cls.id,
     maxHp,
     hp,
-    atk,
-    def,
-    res,
-    pen,
-    spd,
-    shield: battleStartShield,
-    agility: battleStartAgility,
-    extraDodgeChance,
+    atk: cls.stats.atk + agg.atk,
+    def: cls.stats.def + agg.def,
+    res: cls.stats.res + agg.res,
+    pen: cls.stats.pen + agg.pen,
+    spd: cls.stats.spd + agg.spd,
+    shield: 0,
+    agility: 0,
+    extraDodgeChance: 0,
     weapons: buildClassWeaponSlots(cls),
-    ownedCritBuffs,
+    ownedCritBuffs: agg.ownedCritBuffs,
     relicIds: input.relicIds,
+    ownedSigils: input.ownedSigils,
+    battleStartShield: agg.battleStartShield,
+    battleStartAgility: agg.battleStartAgility,
+    shieldGainPct: agg.shieldGainPct,
+    dodgeCapBonus: agg.dodgeCapBonus,
+    critLifestealRatio: agg.critLifestealRatio,
+    extraCritWindow,
+    extraHeresyChance: agg.extraHeresyChance,
+    archHeresyChance: agg.archHeresyChance,
     hasAsymptote,
-    hasDotCovenant,
     hasGrimoireCovenant,
-    bonusAdditiveDmg,
-    bonusCritAdditiveDmg,
-    lifestealRatio,
+    bonusAdditiveDmg: agg.additiveDmg,
+    bonusCritAdditiveDmg: agg.critAdditiveDmg,
+    lifestealRatio: agg.lifestealRatio,
     reflectRatio: cls.reflectRatio,
     lastRitesCharges,
     lastRitesHealRatio: lastRitesRatio > 0 ? lastRitesRatio : LAST_RITES_STACK1_HP_RATIO,
-    invulnerableTurns:
-      getOwnedSigilCount(input.ownedSigils, 'aegis_of_the_martyr') > 0 ? 1 : 0,
+    invulnerableTurns: 0,
+  });
+
+  const combatant = applyHeroWaveStartHooks(rawCombatant, input.edictIds, {
+    resetWaveShield: false,
   });
 
   return {
     combatant,
-    battleStartShield,
-    battleStartAgility,
-    waveClearBonusHeal,
+    battleStartShield: agg.battleStartShield,
+    battleStartAgility: agg.battleStartAgility,
+    waveClearBonusHeal: agg.healOnWaveClear,
     extraCritWindow,
-    extraHeresyChance,
-    archHeresyChance,
+    extraHeresyChance: agg.extraHeresyChance,
+    archHeresyChance: agg.archHeresyChance,
     completedCovenants: completed,
   };
 }
