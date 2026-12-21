@@ -311,4 +311,77 @@ describe('Lossless Save & Quit round-trip and lockedProblemSeed anti-exploit res
       uninterruptedCrit.nextState.pendingResolution?.resolution,
     );
   });
+
+  it('serializes maxGuardStacks losslessly (incl. Edict of Titans) and cross-checks sigilIds vs ownedSigils cardinality in isValidActiveRunRecord', async () => {
+    const built = buildHeroFromLoadout({
+      classId: 'vagrant_bladesman',
+      ownedSigils: { iron_edge: 2, whetstone: 1 },
+      relicIds: [],
+      edictIds: ['edict_of_titans'],
+    });
+    const baseBoss = createBossTemplate();
+    const state = createBattleState({
+      phase: 'TURN_STEP',
+      realm: 'OVERWORLD',
+      difficulty: 'MEDIUM',
+      wave: 10,
+      rngSeed: 555_123,
+      edictIds: ['edict_of_titans'],
+      player: built.combatant,
+      enemy: baseBoss,
+    });
+    expect(state.enemy.maxGuardStacks).toBe(8);
+
+    const record = serializeBattleStateToActiveRun({
+      state,
+      checkpointKind: 'TURN_BOUNDARY',
+      savedAtMs: 1_750_000_050_000,
+      runicGoldEarned: 150,
+      remainingRedraws: 2,
+      maxRerolls: 1,
+      maxSkips: 1,
+    });
+    expect(record.enemy?.maxGuardStacks).toBe(8);
+    expect(record.sigilIds).toEqual(['iron_edge', 'iron_edge', 'whetstone']);
+    expect(isValidActiveRunRecord(record)).toBe(true);
+
+    const resumed = resumeBattleStateFromActiveRun({
+      record,
+      heroTemplate: built.combatant,
+      enemyTemplate: createBossTemplate(),
+    });
+    expect(resumed.enemy.maxGuardStacks).toBe(8);
+
+    const badGuardExceedsMax = {
+      ...record,
+      enemy: { ...record.enemy!, guardStacks: 9, maxGuardStacks: 8 },
+    };
+    expect(isValidActiveRunRecord(badGuardExceedsMax)).toBe(false);
+
+    const missingMaxGuard = structuredClone(record) as unknown as Record<string, unknown>;
+    delete (missingMaxGuard['enemy'] as Record<string, unknown>)['maxGuardStacks'];
+    expect(isValidActiveRunRecord(missingMaxGuard)).toBe(false);
+
+    expect(
+      isValidActiveRunRecord({ ...record, sigilIds: ['iron_edge', 'whetstone'] }),
+    ).toBe(false);
+    expect(
+      isValidActiveRunRecord({
+        ...record,
+        sigilIds: ['iron_edge', 'iron_edge', 'whetstone', 'swift_boots'],
+      }),
+    ).toBe(false);
+    expect(
+      isValidActiveRunRecord({
+        ...record,
+        sigilIds: ['iron_edge', 'whetstone', 'whetstone'],
+      }),
+    ).toBe(false);
+    expect(
+      isValidActiveRunRecord({
+        ...record,
+        sigilIds: ['whetstone', 'iron_edge', 'iron_edge'],
+      }),
+    ).toBe(true);
+  });
 });

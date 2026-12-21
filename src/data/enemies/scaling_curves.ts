@@ -19,9 +19,9 @@ export interface CurveRankTuning {
 
 export const CURVE_TUNING: Readonly<Record<EnemyRank, CurveRankTuning>> = {
   REGULAR: { hpMult: 0.35, atkMult: 0.24, defMult: 0.22, resMult: 0.22 },
-  TITAN: { hpMult: 0.52, atkMult: 0.21, defMult: 0.14, resMult: 0.14 },
-  CHAMPION: { hpMult: 0.56, atkMult: 0.2, defMult: 0.14, resMult: 0.14 },
-  PINNACLE: { hpMult: 0.76, atkMult: 0.23, defMult: 0.14, resMult: 0.14 },
+  TITAN: { hpMult: 0.48, atkMult: 0.21, defMult: 0.42, resMult: 0.42 },
+  CHAMPION: { hpMult: 0.52, atkMult: 0.2, defMult: 0.42, resMult: 0.42 },
+  PINNACLE: { hpMult: 0.69, atkMult: 0.23, defMult: 0.42, resMult: 0.42 },
 };
 
 export interface ScaledEnemyStats {

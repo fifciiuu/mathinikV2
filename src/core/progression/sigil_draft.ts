@@ -16,10 +16,11 @@ import type {
   Combatant,
   RelicId,
 } from '../combat/combat_types.ts';
-import { applyHealingOrSiphon } from '../combat/damage.ts';
+import { applyHealingOrSiphon, clampShield } from '../combat/damage.ts';
 import {
   aggregateOwnedSigilDeltas,
   computeSingleSigilPickupHeal,
+  isCovenantCompleteInMap,
 } from '../combat/sigil_hooks.ts';
 import type { SeededRng } from '../rng.ts';
 import type { EdictId } from '../types.ts';
@@ -129,7 +130,9 @@ export function isSigilEligible(
   sigil: SigilDefinition,
   owned: OwnedSigilMap,
   isEndless: boolean,
+  lastRitesSpent = false,
 ): boolean {
+  if (sigil.id === 'last_rites' && lastRitesSpent) return false;
   const currentStacks = getOwnedSigilCount(owned, sigil.id);
   if (currentStacks >= sigil.maxStacks) return false;
 
@@ -158,13 +161,14 @@ export function getEligibleSigilsForMode(
   owned: OwnedSigilMap,
   isEndless: boolean,
   excludedIds?: ReadonlySet<string>,
+  lastRitesSpent = false,
 ): readonly SigilDefinition[] {
   return ALL_SIGILS.filter((sigil) => {
     if (excludedIds?.has(sigil.id)) return false;
     if (mode === 'LEGENDARY_MILESTONE' && sigil.rarity !== 'LEGENDARY') return false;
     if (mode === 'EPIC_MILESTONE' && sigil.rarity !== 'EPIC') return false;
     if (mode === 'REGULAR' && sigil.rarity === 'LEGENDARY') return false;
-    return isSigilEligible(sigil, owned, isEndless);
+    return isSigilEligible(sigil, owned, isEndless, lastRitesSpent);
   });
 }
 
@@ -218,12 +222,19 @@ export interface RollDraftInput {
   readonly remainingRedraws: number;
   readonly rng: SeededRng;
   readonly preferExcludeIds?: ReadonlySet<string> | undefined;
+  readonly lastRitesSpent?: boolean | undefined;
 }
 
 export function rollSigilDraft(input: RollDraftInput): SigilDraftOffer {
   const isEndless = input.isEndless ?? input.wave > 30;
   const mode = getDraftModeForWave(input.wave);
-  const fullPool = getEligibleSigilsForMode(mode, input.owned, isEndless);
+  const fullPool = getEligibleSigilsForMode(
+    mode,
+    input.owned,
+    isEndless,
+    undefined,
+    input.lastRitesSpent === true,
+  );
 
   if (fullPool.length === 0) {
     return {
@@ -276,6 +287,7 @@ export function redrawSigilDraft(
   currentOffer: SigilDraftOffer,
   owned: OwnedSigilMap,
   rng: SeededRng,
+  lastRitesSpent = false,
 ): { readonly offer: SigilDraftOffer; readonly consumedRedraw: boolean } {
   if (currentOffer.skippedEmptyPool || currentOffer.remainingRedraws <= 0) {
     return { offer: currentOffer, consumedRedraw: false };
@@ -288,6 +300,7 @@ export function redrawSigilDraft(
     remainingRedraws: currentOffer.remainingRedraws - 1,
     rng,
     preferExcludeIds: previousIds,
+    lastRitesSpent,
   });
   return { offer: nextOffer, consumedRedraw: true };
 }
@@ -367,18 +380,99 @@ export function applySigilPick(
   };
 }
 
+export function syncHeroWithOwnedSigils(
+  hero: Combatant,
+  ownedSigils: OwnedSigilMap,
+  edictIds: readonly EdictId[] = [],
+): Combatant {
+  const agg = aggregateOwnedSigilDeltas(ownedSigils);
+  const bloodTitheMult = edictIds.includes('blood_tithe') ? 0.8 : 1.0;
+
+  let baseHp: number;
+  let baseAtk: number;
+  let baseDef: number;
+  let baseRes: number;
+  let basePen: number;
+  let baseSpd: number;
+  let baseCritWindow: number;
+
+  if (hero.classId !== null) {
+    const cls = getClassById(hero.classId);
+    baseHp = cls.stats.hp;
+    baseAtk = cls.stats.atk;
+    baseDef = cls.stats.def;
+    baseRes = cls.stats.res;
+    basePen = cls.stats.pen;
+    baseSpd = cls.stats.spd;
+    baseCritWindow = cls.extraCritWindow;
+  } else {
+    const prevAgg = aggregateOwnedSigilDeltas(hero.ownedSigils);
+    const prevDenom = Math.max(0.01, (1 + prevAgg.maxHpPct) * bloodTitheMult);
+    baseHp = Math.max(1, Math.round(hero.maxHp / prevDenom) - prevAgg.maxHp);
+    baseAtk = Math.max(0, hero.atk - prevAgg.atk);
+    baseDef = Math.max(0, hero.def - prevAgg.def);
+    baseRes = Math.max(0, hero.res - prevAgg.res);
+    basePen = Math.max(0, hero.pen - prevAgg.pen);
+    baseSpd = Math.max(1, hero.spd - prevAgg.spd);
+    baseCritWindow = Math.max(0, hero.extraCritWindow - prevAgg.extraCritWindow);
+  }
+
+  const maxHp = Math.max(
+    1,
+    Math.round((baseHp + agg.maxHp) * (1 + agg.maxHpPct) * bloodTitheMult),
+  );
+  const hp = hero.hp > 0 ? Math.min(maxHp, Math.max(1, hero.hp)) : 0;
+  const lastRitesRatio = getLastRitesReviveRatio(ownedSigils);
+  const lastRitesCharges = lastRitesRatio > 0 && !hero.lastRitesSpent ? 1 : 0;
+
+  return {
+    ...hero,
+    maxHp,
+    hp,
+    shield: clampShield(hero.shield, maxHp),
+    atk: Math.max(0, baseAtk + agg.atk),
+    def: Math.max(0, baseDef + agg.def),
+    res: Math.max(0, baseRes + agg.res),
+    pen: Math.max(0, basePen + agg.pen),
+    spd: Math.max(1, baseSpd + agg.spd),
+    ownedSigils,
+    ownedCritBuffs: agg.ownedCritBuffs,
+    battleStartShield: agg.battleStartShield,
+    battleStartAgility: agg.battleStartAgility,
+    shieldGainPct: agg.shieldGainPct,
+    dodgeCapBonus: agg.dodgeCapBonus,
+    critLifestealRatio: agg.critLifestealRatio,
+    extraCritWindow: baseCritWindow + agg.extraCritWindow,
+    extraHeresyChance: agg.extraHeresyChance,
+    archHeresyChance: agg.archHeresyChance,
+    hasAsymptote: getOwnedSigilCount(ownedSigils, 'asymptote') > 0,
+    hasGrimoireCovenant: isCovenantCompleteInMap(ownedSigils, 'grimoire'),
+    bonusAdditiveDmg: agg.additiveDmg,
+    bonusCritAdditiveDmg: agg.critAdditiveDmg,
+    lifestealRatio: agg.lifestealRatio,
+    lastRitesCharges,
+    lastRitesHealRatio: lastRitesRatio > 0 ? lastRitesRatio : LAST_RITES_STACK1_HP_RATIO,
+  };
+}
+
 export function applySigilPickupToCombatant(
   hero: Combatant,
   sigilId: string,
   edictIds: readonly EdictId[] = [],
+  nextOwnedSigils?: OwnedSigilMap,
 ): { readonly hero: Combatant; readonly healed: number; readonly overhealShieldGained: number } {
   const sigil = SIGILS_BY_ID[sigilId];
   if (!sigil) throw new Error(`Unknown sigilId "${sigilId}"`);
+  const syncedHero = syncHeroWithOwnedSigils(
+    hero,
+    nextOwnedSigils ?? hero.ownedSigils,
+    edictIds,
+  );
   const rawPickupHeal = sigil.effect.healOnPickup ?? 0;
   if (rawPickupHeal <= 0) {
-    return { hero, healed: 0, overhealShieldGained: 0 };
+    return { hero: syncedHero, healed: 0, overhealShieldGained: 0 };
   }
-  const res = applyHealingOrSiphon(hero, rawPickupHeal, { edictIds });
+  const res = applyHealingOrSiphon(syncedHero, rawPickupHeal, { edictIds });
   return {
     hero: res.unit,
     healed: res.healed,

@@ -16,7 +16,12 @@ import {
   type SfxId,
   type VfxId,
 } from '../src/core/timing/action_schema.ts';
-import { ENEMY_MOVE_ACTION_REGISTRY } from '../src/data/enemies/move_primitives.ts';
+import {
+  createBattleState,
+  createCombatant,
+  dispatch,
+} from '../src/core/combat/combat_engine.ts';
+import { ENEMY_MOVE_ACTION_REGISTRY, MOVE_PRIMITIVES } from '../src/data/enemies/move_primitives.ts';
 import { WEAPON_ACTION_REGISTRY } from '../src/data/weapons.ts';
 
 function createValidScript(overrides?: Partial<ActionScript>): ActionScript {
@@ -151,6 +156,7 @@ describe('ActionScript (.act) schema, Stage 2 timing seams, and registry validat
     expect(tomeFinisherGap).toBeLessThanOrEqual(220);
 
     const requiredDotAndCcIds = [
+      'last_rites_revive',
       'dot_blaze_tick',
       'dot_bleed_tick',
       'dot_poison_tick',
@@ -164,6 +170,60 @@ describe('ActionScript (.act) schema, Stage 2 timing seams, and registry validat
       expect(isVfxId(id)).toBe(true);
       expect(isSfxId(id)).toBe(true);
     }
+
+    for (const aiScriptId of [
+      'fallback_enemy_strike',
+      'enemy_ultimate_charge',
+      'enemy_backlash_recoil',
+    ]) {
+      expect(ENEMY_MOVE_ACTION_REGISTRY.has(aiScriptId)).toBe(true);
+    }
+
+    const hero = createCombatant({ id: 'h', name: 'Hero', role: 'HERO', maxHp: 200, atk: 20, def: 10, res: 10, spd: 100 });
+    const fallbackEnemy = createCombatant({ id: 'e_fb', name: 'Foe', role: 'PURSUER', maxHp: 200, atk: 20, def: 10, res: 10, spd: 100 });
+    const fbTurn = dispatch(
+      createBattleState({ phase: 'DOT_TICK', player: hero, enemy: fallbackEnemy, activeActorId: 'e_fb', rngSeed: 1, applyWaveStartHooks: false }),
+      { type: 'RESOLVE_DOT_TICK' },
+    ).nextState.pendingResolution!.resolution;
+    expect(fbTurn.actionScriptId).toBe('fallback_enemy_strike');
+    expect(ENEMY_MOVE_ACTION_REGISTRY.has(fbTurn.actionScriptId)).toBe(true);
+
+    const champ = createCombatant({
+      id: 'e_ch',
+      name: 'Champ',
+      role: 'PURSUER',
+      rank: 'CHAMPION',
+      maxHp: 500,
+      atk: 25,
+      def: 15,
+      res: 15,
+      spd: 100,
+      maxGuardStacks: 6,
+      ultimateCounter: 3,
+      movePool: [MOVE_PRIMITIVES.ironSlash],
+      ultimateMove: MOVE_PRIMITIVES.championJudgment,
+    });
+    const chargeTurn = dispatch(
+      createBattleState({ phase: 'DOT_TICK', player: hero, enemy: champ, activeActorId: 'e_ch', rngSeed: 2, applyWaveStartHooks: false }),
+      { type: 'RESOLVE_DOT_TICK' },
+    ).nextState.pendingResolution!.resolution;
+    expect(chargeTurn.actionScriptId).toBe('enemy_ultimate_charge');
+    expect(ENEMY_MOVE_ACTION_REGISTRY.has(chargeTurn.actionScriptId)).toBe(true);
+
+    let sawEnemyBacklash = false;
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const res = dispatch(
+        createBattleState({ phase: 'DOT_TICK', player: hero, enemy: fallbackEnemy, activeActorId: 'e_fb', rngSeed: seed, applyWaveStartHooks: false }),
+        { type: 'RESOLVE_DOT_TICK' },
+      ).nextState.pendingResolution!.resolution;
+      expect(ENEMY_MOVE_ACTION_REGISTRY.has(res.actionScriptId)).toBe(true);
+      if (res.kind === 'ENEMY_BACKLASH') {
+        expect(res.actionScriptId).toBe('enemy_backlash_recoil');
+        sawEnemyBacklash = true;
+        break;
+      }
+    }
+    expect(sawEnemyBacklash).toBe(true);
   });
 
   it('enforces sum(dmgWeight) === 1.0 within 1e-6', () => {

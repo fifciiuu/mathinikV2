@@ -1,9 +1,5 @@
 import { createBattleState, dispatch } from '../src/core/combat/combat_engine.ts';
-import {
-  aggregateOwnedSigilDeltas,
-  hasCompletedCovenant,
-  isCovenantCompleteInMap,
-} from '../src/core/combat/sigil_hooks.ts';
+import { hasCompletedCovenant } from '../src/core/combat/sigil_hooks.ts';
 import { SeededRng } from '../src/core/rng.ts';
 import {
   computeRoundClearHeal,
@@ -11,14 +7,12 @@ import {
 } from '../src/core/progression/economy.ts';
 import {
   BASE_REDRAWS_PER_RUN,
-  LAST_RITES_STACK1_HP_RATIO,
   applySigilPick,
   applySigilPickupToCombatant,
   applyWaveClearVerbRefills,
   buildHeroFromLoadout,
   createInitialRunVerbs,
   getCovenantProgress,
-  getLastRitesReviveRatio,
   redrawSigilDraft,
   rollSigilDraft,
 } from '../src/core/progression/sigil_draft.ts';
@@ -142,45 +136,6 @@ function pickBestDraftCard(cards, ownedSigils) {
     }
   }
   return { bestCard, bestScore };
-}
-
-function syncHeroWithOwnedSigils(hero, classDef, ownedSigils, edictIds) {
-  const agg = aggregateOwnedSigilDeltas(ownedSigils);
-  const bloodTitheMult = edictIds.includes('blood_tithe') ? 0.8 : 1.0;
-  const maxHp = Math.max(
-    1,
-    Math.round((classDef.stats.hp + agg.maxHp) * (1 + agg.maxHpPct) * bloodTitheMult),
-  );
-  const lastRitesRatio = getLastRitesReviveRatio(ownedSigils);
-  const lastRitesCharges = lastRitesRatio > 0 && !hero.lastRitesSpent ? 1 : 0;
-
-  return {
-    ...hero,
-    maxHp,
-    hp: Math.min(maxHp, Math.max(1, hero.hp)),
-    atk: classDef.stats.atk + agg.atk,
-    def: classDef.stats.def + agg.def,
-    res: classDef.stats.res + agg.res,
-    pen: classDef.stats.pen + agg.pen,
-    spd: classDef.stats.spd + agg.spd,
-    ownedSigils,
-    ownedCritBuffs: agg.ownedCritBuffs,
-    battleStartShield: agg.battleStartShield,
-    battleStartAgility: agg.battleStartAgility,
-    shieldGainPct: agg.shieldGainPct,
-    dodgeCapBonus: agg.dodgeCapBonus,
-    critLifestealRatio: agg.critLifestealRatio,
-    extraCritWindow: classDef.extraCritWindow + agg.extraCritWindow,
-    extraHeresyChance: agg.extraHeresyChance,
-    archHeresyChance: agg.archHeresyChance,
-    hasAsymptote: (ownedSigils.asymptote ?? 0) > 0,
-    hasGrimoireCovenant: isCovenantCompleteInMap(ownedSigils, 'grimoire'),
-    bonusAdditiveDmg: agg.additiveDmg,
-    bonusCritAdditiveDmg: agg.critAdditiveDmg,
-    lifestealRatio: agg.lifestealRatio,
-    lastRitesCharges,
-    lastRitesHealRatio: lastRitesRatio > 0 ? lastRitesRatio : LAST_RITES_STACK1_HP_RATIO,
-  };
 }
 
 function hasRerollRefillSigil(ownedSigils) {
@@ -439,11 +394,17 @@ function simulateRunForClass(classDef, seed, telemetry) {
       owned: ownedSigils,
       remainingRedraws,
       rng: runRng,
+      lastRitesSpent: updatedPlayer.lastRitesSpent,
     });
     if (!offer.skippedEmptyPool && offer.cards.length > 0) {
       let choice = pickBestDraftCard(offer.cards, ownedSigils);
       if (choice.bestScore < 32 && offer.remainingRedraws > 0) {
-        const redrawn = redrawSigilDraft(offer, ownedSigils, runRng);
+        const redrawn = redrawSigilDraft(
+          offer,
+          ownedSigils,
+          runRng,
+          updatedPlayer.lastRitesSpent,
+        );
         offer = redrawn.offer;
         remainingRedraws = offer.remainingRedraws;
         choice = pickBestDraftCard(offer.cards, ownedSigils);
@@ -454,11 +415,11 @@ function simulateRunForClass(classDef, seed, telemetry) {
       remainingRedraws = picked.remainingRedraws;
       verbs = picked.verbs;
 
-      updatedPlayer = syncHeroWithOwnedSigils(updatedPlayer, classDef, ownedSigils, state.edictIds);
       updatedPlayer = applySigilPickupToCombatant(
         updatedPlayer,
         choice.bestCard.id,
         state.edictIds,
+        ownedSigils,
       ).hero;
     }
 

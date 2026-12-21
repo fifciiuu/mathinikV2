@@ -93,6 +93,7 @@ export interface SerializedCombatantSnapshot {
   tempo: number;
   guard: number;
   guardStacks: number;
+  maxGuardStacks: number;
   staggered: boolean;
   pendingGuardRefill: boolean;
   agility: number;
@@ -275,6 +276,23 @@ function isOwnedSigilMapRecord(v: unknown): v is Record<string, number> {
   );
 }
 
+function sigilIdsMatchOwnedMap(
+  sigilIds: readonly string[],
+  ownedSigils: Readonly<Record<string, number>>,
+): boolean {
+  const counts = new Map<string, number>();
+  for (const id of sigilIds) {
+    if (id.length === 0) return false;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const ownedEntries = Object.entries(ownedSigils);
+  if (counts.size !== ownedEntries.length) return false;
+  for (const [id, expectedCount] of ownedEntries) {
+    if (counts.get(id) !== expectedCount) return false;
+  }
+  return true;
+}
+
 function isRealmLedgerStats(v: unknown): v is RealmLedgerStats {
   if (!isPlainObject(v)) return false;
   return (
@@ -358,7 +376,14 @@ function isSerializedCombatantSnapshot(v: unknown): v is SerializedCombatantSnap
   if (typeof v['id'] !== 'string' || v['id'].length === 0) return false;
   if (!isNonNegativeInt(v['hp']) || !isNonNegativeInt(v['maxHp']) || v['maxHp'] < 1) return false;
   if (!isNonNegativeInt(v['shield']) || !isFiniteNonNegative(v['tempo'])) return false;
-  if (!isNonNegativeInt(v['guard']) || !isNonNegativeInt(v['guardStacks'])) return false;
+  if (
+    !isNonNegativeInt(v['guard']) ||
+    !isNonNegativeInt(v['guardStacks']) ||
+    !isNonNegativeInt(v['maxGuardStacks']) ||
+    v['guardStacks'] > v['maxGuardStacks']
+  ) {
+    return false;
+  }
   if (typeof v['staggered'] !== 'boolean' || typeof v['pendingGuardRefill'] !== 'boolean') {
     return false;
   }
@@ -439,6 +464,7 @@ export function isValidActiveRunRecord(v: unknown): v is ActiveRunRecord {
   if (typeof v['rngState'] !== 'number' || !Number.isFinite(v['rngState'])) return false;
   if (!isNonNegativeInt(v['runicGoldEarned'])) return false;
   if (!isStringArray(v['sigilIds']) || !isOwnedSigilMapRecord(v['ownedSigils'])) return false;
+  if (!sigilIdsMatchOwnedMap(v['sigilIds'], v['ownedSigils'])) return false;
   if (!isStringArray(v['relicIds']) || !isNonNegativeInt(v['remainingRedraws'])) return false;
 
   const verbs = v['activeVerbs'];

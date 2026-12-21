@@ -31,6 +31,7 @@ import {
 } from '../src/data/enemies/move_primitives.ts';
 import {
   computeRawCanonicalCurveStats,
+  computeWaveCurveStats,
   createWaveEnemyStub,
   getEnemyRankForWave,
   getGuardStacksForWave,
@@ -230,6 +231,11 @@ describe('catalog numeric parity against docs/CATALOG_NUMBERS.md', () => {
     expect(getEnemyRankForWave(15)).toBe('TITAN');
     expect(getGuardStacksForWave(15)).toBe(4);
     expect(getGuardStacksForWave(25)).toBe(4);
+
+    const scaledPinnacle = computeWaveCurveStats(30);
+    expect(scaledPinnacle.def).toBeGreaterThanOrEqual(22);
+    expect(scaledPinnacle.def).toBeLessThanOrEqual(28);
+    expect(scaledPinnacle.res).toBe(scaledPinnacle.def);
 
     const rng = new SeededRng(9090);
     for (const wave of [1, 5, 10, 20, 30, 31, 60, 90]) {

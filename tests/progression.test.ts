@@ -26,6 +26,7 @@ import {
   LAST_RITES_STACK2_HP_RATIO,
   STANDARD_COVENANT_CAP,
   applySigilPick,
+  applySigilPickupToCombatant,
   applyWaveClearVerbRefills,
   buildHeroFromLoadout,
   createInitialRunVerbs,
@@ -36,8 +37,10 @@ import {
   isSigilEligible,
   redrawSigilDraft,
   rollSigilDraft,
+  syncHeroWithOwnedSigils,
   type OwnedSigilMap,
 } from '../src/core/progression/sigil_draft.ts';
+import { createCombatant } from '../src/core/combat/combat_factory.ts';
 import { SeededRng } from '../src/core/rng.ts';
 import { ALL_SIGILS, COVENANT_SETS, SIGILS_BY_ID } from '../src/data/sigils.ts';
 
@@ -185,6 +188,85 @@ describe('sigil_draft progression rules', () => {
     });
     expect(heroStack2.combatant.lastRitesCharges).toBe(1);
     expect(heroStack2.combatant.lastRitesHealRatio).toBe(0.4);
+
+    expect(isSigilEligible(lastRites, { last_rites: 1 }, false, true)).toBe(false);
+    expect(isSigilEligible(lastRites, {}, false, true)).toBe(false);
+    const spentRng = new SeededRng(6161);
+    for (let i = 0; i < 40; i += 1) {
+      const epicOffer = rollSigilDraft({
+        wave: i % 2 === 0 ? 15 : 25,
+        owned: { last_rites: 1 },
+        remainingRedraws: 2,
+        rng: spentRng,
+        lastRitesSpent: true,
+      });
+      expect(epicOffer.cards.some((c) => c.id === 'last_rites')).toBe(false);
+      const redrawn = redrawSigilDraft(epicOffer, { last_rites: 1 }, spentRng, true);
+      expect(redrawn.offer.cards.some((c) => c.id === 'last_rites')).toBe(false);
+    }
+  });
+
+  it('resyncs mid-run hero stats, Covenants, pickup heals, and Last Rites via canonical syncHeroWithOwnedSigils and applySigilPickupToCombatant', () => {
+    const startHero = {
+      ...buildHeroFromLoadout({
+        classId: 'vagrant_bladesman',
+        ownedSigils: {},
+        relicIds: ['iron_pendulum'],
+        edictIds: ['blood_tithe'],
+      }).combatant,
+      hp: 60,
+      combo: 5,
+      cleanSolveStreak: 4,
+    };
+    expect(startHero.maxHp).toBe(Math.round(105 * 0.8));
+
+    const verbs = createInitialRunVerbs();
+    const pickVigor = applySigilPick({}, 'vigor_draught', BASE_REDRAWS_PER_RUN, verbs);
+    const afterVigor = applySigilPickupToCombatant(
+      startHero,
+      'vigor_draught',
+      ['blood_tithe'],
+      pickVigor.owned,
+    );
+    expect(afterVigor.hero.maxHp).toBe(Math.round((105 + 18) * 0.8));
+    expect(afterVigor.healed).toBe(18);
+    expect(afterVigor.hero.hp).toBe(78);
+    expect(afterVigor.hero.combo).toBe(5);
+    expect(afterVigor.hero.cleanSolveStreak).toBe(4);
+    expect(afterVigor.hero.relicIds).toEqual(['iron_pendulum']);
+
+    const fullOwned: OwnedSigilMap = {
+      ...pickVigor.owned,
+      iron_edge: 2,
+      asymptote: 1,
+      covenant_grimoire_1: 1,
+      covenant_grimoire_2: 1,
+      covenant_grimoire_3: 1,
+      last_rites: 2,
+    };
+    const synced = syncHeroWithOwnedSigils(afterVigor.hero, fullOwned, ['blood_tithe']);
+    expect(synced.atk).toBe(22 + 10);
+    expect(synced.hasAsymptote).toBe(true);
+    expect(synced.hasGrimoireCovenant).toBe(true);
+    expect(synced.lastRitesCharges).toBe(1);
+    expect(synced.lastRitesHealRatio).toBe(0.4);
+
+    const spentSync = syncHeroWithOwnedSigils({ ...synced, lastRitesSpent: true }, fullOwned, ['blood_tithe']);
+    expect(spentSync.lastRitesCharges).toBe(0);
+
+    const customUnit = createCombatant({
+      id: 'custom_hero',
+      name: 'Custom',
+      role: 'HERO',
+      maxHp: 100,
+      atk: 20,
+      def: 10,
+      res: 10,
+      spd: 100,
+    });
+    const customSynced = syncHeroWithOwnedSigils(customUnit, { iron_edge: 1, whetstone: 1 }, []);
+    expect(customSynced.atk).toBe(25);
+    expect(customSynced.pen).toBe(8);
   });
 
   it('skips Draft immediately when Endless pool is exhausted', () => {

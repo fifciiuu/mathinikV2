@@ -1,5 +1,10 @@
 import type { EnemyMove } from '../../core/combat/combat_types.ts';
 import {
+  ENEMY_BACKLASH_ACTION_SCRIPT,
+  FALLBACK_ENEMY_ACTION_SCRIPT,
+  ULTIMATE_CHARGE_ACTION_SCRIPT,
+} from '../../core/combat/enemy_ai.ts';
+import {
   createActionRegistry,
   type ActionScript,
 } from '../../core/timing/action_schema.ts';
@@ -210,6 +215,9 @@ export const ENEMY_MOVE_SCRIPTS: readonly ActionScript[] = [
   ENEMY_WARD_STRIKE_SCRIPT,
   CHAMPION_ULTIMATE_SCRIPT,
   PINNACLE_ULTIMATE_SCRIPT,
+  FALLBACK_ENEMY_ACTION_SCRIPT,
+  ULTIMATE_CHARGE_ACTION_SCRIPT,
+  ENEMY_BACKLASH_ACTION_SCRIPT,
 ];
 
 export const ENEMY_MOVE_ACTION_REGISTRY: ReadonlyMap<string, ActionScript> =

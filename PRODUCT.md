@@ -41,7 +41,7 @@ Unlike passive flashcard drills or thin quiz wrappers with tacked-on HP bars, Ma
 
 ## Evidence on Hand
 
-- Frozen master specification: `MATHINIK_V2_SPEC.md` (v2.3)
+- Frozen master specification: `MATHINIK_V2_SPEC.md` (v2.4)
 - Frozen numeric catalog and balance tables: `docs/CATALOG_NUMBERS.md`
 - Machine-readable route and system map: `FEATURE_MAP.json`
 - Offline bundled fonts: `public/fonts/*.woff2`

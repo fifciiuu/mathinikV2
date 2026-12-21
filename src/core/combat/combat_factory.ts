@@ -242,7 +242,8 @@ export function applyHeroWaveStartHooks(
     goldenWardHits: hasSigil(rawHero, 'aegis_of_the_martyr')
       ? Math.max(1, baseGoldenWards)
       : baseGoldenWards,
-    cleanSolveStreak: isWaveAdvance ? 0 : rawHero.cleanSolveStreak,
+    cleanSolveStreak: rawHero.cleanSolveStreak,
+    invulnerableTurns: isWaveAdvance ? 0 : rawHero.invulnerableTurns,
     playerTurnCount: 0,
     cinderVesselStored: isWaveAdvance ? 0 : rawHero.cinderVesselStored,
     quicksilverNextSolveBonus: false,

@@ -35,7 +35,7 @@ export const FALLBACK_ENEMY_ACTION_SCRIPT: ActionScript = {
   ],
 };
 
-const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
+export const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
   id: 'enemy_ultimate_charge',
   windupMs: 180,
   dashMs: 0,
@@ -45,7 +45,7 @@ const ULTIMATE_CHARGE_ACTION_SCRIPT: ActionScript = {
   hits: [],
 };
 
-const ENEMY_BACKLASH_ACTION_SCRIPT: ActionScript = {
+export const ENEMY_BACKLASH_ACTION_SCRIPT: ActionScript = {
   id: 'enemy_backlash_recoil',
   windupMs: 100,
   dashMs: 0,

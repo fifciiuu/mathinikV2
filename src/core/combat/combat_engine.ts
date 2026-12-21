@@ -126,6 +126,8 @@ function applyNextWaveTransition(
     activeProblem: null,
     lockedProblemSeed: null,
     pendingResolution: null,
+    lastTurnResolution: null,
+    lastDotResolution: null,
     outcome: 'ONGOING',
   };
 }

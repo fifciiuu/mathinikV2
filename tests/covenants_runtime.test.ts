@@ -461,4 +461,55 @@ describe('All 12 Covenants (36 Pieces & 12 3-Piece Set Bonuses) Runtime Executio
     }
     expect(sawHeresyStunTorpor).toBe(true);
   });
+
+  it('persists cleanSolveStreak across waves (Axiom 3pc & Sanctum of Gold), breaks on WHIFF, and clears invulnerableTurns & stale resolutions on wave transition', () => {
+    const hero = buildHeroFromLoadout({
+      classId: 'vagrant_bladesman',
+      ownedSigils: {
+        covenant_axiom_1: 1,
+        covenant_axiom_2: 1,
+        covenant_axiom_3: 1,
+        sanctum_of_gold: 1,
+      },
+      relicIds: [],
+      edictIds: [],
+    }).combatant;
+
+    let st = solveTurn(hero, makeFoe({ hp: 500 }), 'NORMAL');
+    st = solveTurn(st.player, st.enemy, 'NORMAL');
+    expect(st.player.cleanSolveStreak).toBe(2);
+
+    const wave1Victory: BattleState = {
+      ...st,
+      phase: 'REWARD_MODAL',
+      outcome: 'VICTORY',
+      player: { ...st.player, invulnerableTurns: 2 },
+      lastDotResolution: resolveDotTick(st.enemy, [], { opponent: st.player }).resolution,
+    };
+    expect(wave1Victory.lastTurnResolution).not.toBeNull();
+    expect(wave1Victory.lastDotResolution).not.toBeNull();
+
+    const wave2 = dispatch(wave1Victory, {
+      type: 'COMPLETE_REWARD_MODAL',
+      nextEnemy: makeFoe({ id: 'w2_titan', rank: 'TITAN', maxGuardStacks: 4, guard: 400 }),
+    }).nextState;
+
+    expect(wave2.wave).toBe(2);
+    expect(wave2.player.cleanSolveStreak).toBe(2);
+    expect(wave2.player.invulnerableTurns).toBe(0);
+    expect(wave2.lastTurnResolution).toBeNull();
+    expect(wave2.lastDotResolution).toBeNull();
+
+    const w2Solve3 = solveTurn(wave2.player, wave2.enemy, 'NORMAL');
+    expect(w2Solve3.player.cleanSolveStreak).toBe(3);
+    expect(w2Solve3.lastTurnResolution!.guardDamageDealt).toBe(59);
+
+    const w2Solve4 = solveTurn(w2Solve3.player, w2Solve3.enemy, 'NORMAL');
+    const w2Solve5 = solveTurn(w2Solve4.player, w2Solve4.enemy, 'NORMAL');
+    expect(w2Solve5.player.cleanSolveStreak).toBe(5);
+    expect(w2Solve5.player.goldenWardHits).toBe(1);
+
+    const afterWhiff = solveTurn(w2Solve5.player, w2Solve5.enemy, 'WHIFF');
+    expect(afterWhiff.player.cleanSolveStreak).toBe(0);
+  });
 });
