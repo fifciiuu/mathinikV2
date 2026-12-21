@@ -425,6 +425,14 @@ describe('economy progression rules', () => {
     expect(r91.spdCycleMult).toBeCloseTo(1.08 * 1.08, 9);
     expect(r61.scaledStats.maxHp).toBeGreaterThan(r31.scaledStats.maxHp);
     expect(r91.scaledStats.maxHp).toBeGreaterThan(r61.scaledStats.maxHp);
+    expect(r61.scaledStats.atk).toBeGreaterThan(r31.scaledStats.atk);
+    expect(r91.scaledStats.atk).toBeGreaterThan(r61.scaledStats.atk);
+    expect(r61.scaledStats.spd).toBeGreaterThan(r31.scaledStats.spd);
+    expect(r91.scaledStats.spd).toBeGreaterThan(r61.scaledStats.spd);
+    expect(r61.scaledStats.def).toBe(r31.scaledStats.def);
+    expect(r91.scaledStats.def).toBe(r31.scaledStats.def);
+    expect(r61.scaledStats.res).toBe(r31.scaledStats.res);
+    expect(r91.scaledStats.res).toBe(r31.scaledStats.res);
   });
 });
 

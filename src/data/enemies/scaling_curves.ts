@@ -18,10 +18,10 @@ export interface CurveRankTuning {
 }
 
 export const CURVE_TUNING: Readonly<Record<EnemyRank, CurveRankTuning>> = {
-  REGULAR: { hpMult: 0.44, atkMult: 0.2, defMult: 0.62, resMult: 0.62 },
-  TITAN: { hpMult: 0.35, atkMult: 0.19, defMult: 0.62, resMult: 0.62 },
-  CHAMPION: { hpMult: 0.33, atkMult: 0.18, defMult: 0.62, resMult: 0.62 },
-  PINNACLE: { hpMult: 0.38, atkMult: 0.18, defMult: 0.62, resMult: 0.62 },
+  REGULAR: { hpMult: 0.35, atkMult: 0.24, defMult: 0.22, resMult: 0.22 },
+  TITAN: { hpMult: 0.52, atkMult: 0.21, defMult: 0.14, resMult: 0.14 },
+  CHAMPION: { hpMult: 0.56, atkMult: 0.2, defMult: 0.14, resMult: 0.14 },
+  PINNACLE: { hpMult: 0.76, atkMult: 0.23, defMult: 0.14, resMult: 0.14 },
 };
 
 export interface ScaledEnemyStats {
@@ -357,7 +357,6 @@ export function computeWaveCurveStats(wave: number): ScaledEnemyStats {
   const cycleHpMult = Math.pow(1.35, cyclePower);
   const cycleAtkMult = Math.pow(1.22, cyclePower);
   const cycleSpdMult = Math.pow(1.08, cyclePower);
-  const cycleDefMult = Math.pow(1.12, cyclePower);
 
   const tune = CURVE_TUNING[rank];
   const baseSpd = getStandardBaseSpeedForRank(rank, subRound);
@@ -369,8 +368,8 @@ export function computeWaveCurveStats(wave: number): ScaledEnemyStats {
     rank,
     maxHp: Math.round(anchorHp * subHpFactor * rankHpMult * cycleHpMult * tune.hpMult),
     atk: Math.round(anchorAtk * subAtkFactor * rankAtkMult * cycleAtkMult * tune.atkMult),
-    def: Math.round(anchorDef * subDefFactor * rankDefMult * cycleDefMult * tune.defMult),
-    res: Math.round(anchorRes * subDefFactor * rankDefMult * cycleDefMult * tune.resMult),
+    def: Math.round(anchorDef * subDefFactor * rankDefMult * tune.defMult),
+    res: Math.round(anchorRes * subDefFactor * rankDefMult * tune.resMult),
     spd: Math.min(300, Math.round(baseSpd * cycleSpdMult)),
     guardStacks,
   };

@@ -173,7 +173,7 @@
         "tests/progression.test.ts",
         "tests/catalog.test.ts"
       ],
-      "status": "implemented_pass_1d"
+      "status": "implemented_pass_1e_3"
     },
     "renderer": {
       "entry": "src/presentation/render/compositor.ts",
