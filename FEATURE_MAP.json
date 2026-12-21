@@ -49,10 +49,10 @@
     },
     "devlab": {
       "entry": "src/dev/dev_lab.ts",
-      "router": "src/ui/scene_router.ts",
+      "router": "src/main.ts",
       "queryFlag": "?lab=1",
       "hash": "#devlab",
-      "status": "planned_pass_2a",
+      "status": "implemented_pass_2a",
       "description": "Full-screen developer animation, VFX, and combat bench executing 100% live combat modules."
     }
   },
@@ -178,14 +178,29 @@
     "renderer": {
       "entry": "src/presentation/render/compositor.ts",
       "modules": [
+        "src/presentation/render/pixel_font.ts",
         "src/presentation/render/compositor.ts",
+        "src/presentation/render/skeleton_types.ts",
+        "src/presentation/render/skeleton_specs.ts",
+        "src/presentation/render/skeleton_poses.ts",
+        "src/presentation/render/skeleton_painter.ts",
         "src/presentation/render/skeletons.ts",
+        "src/presentation/render/pools.ts",
+        "src/dev/dev_lab_stage.ts",
+        "src/dev/dev_lab.ts"
+      ],
+      "plannedModules": [
         "src/presentation/render/weapon_renderer.ts",
         "src/presentation/render/portrait_cache.ts",
-        "src/presentation/render/biome_renderer.ts",
-        "src/presentation/render/pools.ts"
+        "src/presentation/render/biome_renderer.ts"
       ],
-      "status": "planned_pass_2a"
+      "tests": [
+        "tests/compositor.test.ts",
+        "tests/pools.test.ts",
+        "tests/skeletons.test.ts"
+      ],
+      "status": "implemented_pass_2a",
+      "description": "Dual-buffer 480x270 pixel compositor (colorBuf + <=0.72 lightBuf), snapPx(), 3 priority-tiered pools, 5 articulated dark-fantasy skeletons, and live #devlab bench."
     },
     "vfx": {
       "entry": "src/presentation/vfx/pixelfx_bridge.ts",

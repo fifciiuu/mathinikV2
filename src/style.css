@@ -94,3 +94,143 @@ body {
   font-feature-settings: "zero" 1;
   font-variant-numeric: slashed-zero tabular-nums;
 }
+
+.devlab-shell {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  background-color: #0b0a10;
+  color: #e9e2d0;
+}
+
+.devlab-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background-color: #16141f;
+  box-shadow: inset 0 -2px 0 #08070d, inset 0 2px 0 #47405c;
+}
+
+.devlab-brand {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #e2b144;
+}
+
+.devlab-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.75rem;
+}
+
+.devlab-pill {
+  padding: 4px 8px;
+  background-color: #0b0a10;
+  color: #e9e2d0;
+  box-shadow: inset 1px 1px 0 #47405c, inset -1px -1px 0 #08070d, 0 0 0 1px #08070d;
+}
+
+.devlab-stage-wrap {
+  position: relative;
+  overflow: hidden;
+  background-color: #08070d;
+  min-height: 210px;
+}
+
+.devlab-canvas {
+  position: absolute;
+  display: block;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 2px #08070d;
+}
+
+.devlab-deck {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  background-color: #16141f;
+  box-shadow: inset 0 2px 0 #47405c, 0 -2px 0 #08070d;
+}
+
+.devlab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.devlab-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  padding: 7px 10px;
+  min-height: 32px;
+  font-family: var(--font-display);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  color: #e9e2d0;
+  background-color: #16141f;
+  box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d, 0 3px 0 #08070d;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 90ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.devlab-btn:hover {
+  background-color: #282436;
+  color: #e2b144;
+}
+
+.devlab-btn:focus-visible {
+  outline: 2px solid #e2b144;
+  outline-offset: 2px;
+}
+
+.devlab-btn:active {
+  transform: translateY(2px);
+  box-shadow: inset 2px 2px 0 #47405c, inset -2px -2px 0 #08070d, 0 0 0 2px #08070d, 0 1px 0 #08070d;
+}
+
+.devlab-btn.is-active {
+  background-color: #282436;
+  color: #e2b144;
+  box-shadow: inset 2px 2px 0 #e2b144, inset -2px -2px 0 #e2b144, 0 0 0 2px #08070d, 0 3px 0 #08070d;
+}
+
+.devlab-btn-primary {
+  background-color: #7a1c28;
+  color: #e9e2d0;
+}
+
+.devlab-btn-primary:hover {
+  background-color: #d93b48;
+  color: #e9e2d0;
+}
+
+.devlab-scrub-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background-color: #0b0a10;
+  box-shadow: inset 2px 2px 0 #282436, 0 0 0 2px #08070d;
+}
+
+.devlab-scrub-label {
+  font-size: 0.75rem;
+  color: #e2b144;
+  min-width: 64px;
+}
+
+.devlab-scrubber {
+  accent-color: #e2b144;
+  width: 96px;
+  cursor: pointer;
+}
