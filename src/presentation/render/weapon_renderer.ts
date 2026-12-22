@@ -234,9 +234,10 @@ export function renderMeleeWeapon(
   const originX = options.customOriginX !== undefined ? options.customOriginX : hand.x;
   const originY = options.customOriginY !== undefined ? options.customOriginY : hand.y;
   const baseAng = getBaseWeaponAngle(options.weaponId, hand, options.facing);
-  const angleRad = state === 'horizontal_forehand' || state === 'horizontal_backhand'
-    ? (options.aimElevationRad ?? 0) * 0.5
-    : baseAng + (options.aimElevationRad ?? 0) + (options.swingAngleOffsetRad ?? 0);
+  const angleRad =
+    options.weaponId !== 'sword' && (state === 'horizontal_forehand' || state === 'horizontal_backhand')
+      ? (options.aimElevationRad ?? 0) * 0.5
+      : baseAng + (options.aimElevationRad ?? 0) + (options.swingAngleOffsetRad ?? 0);
 
   resetWeaponBuffer();
   if (options.weaponId === 'sword') rasterizeSwordState(angleRad, state, 1.0);

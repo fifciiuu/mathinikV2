@@ -16,6 +16,8 @@ export const WEAPON_PERSPECTIVE_STATES = [
   'profile',
   'horizontal_forehand',
   'horizontal_backhand',
+  'diagonal_forehand',
+  'diagonal_backhand',
   'overhead_hoist',
   'thrust_lunge',
   'fitted_gauntlet',
@@ -200,27 +202,42 @@ export function rasterizeSwordState(
   const c = Math.cos(angleRad);
   const s = Math.sin(angleRad);
 
-  if (state === 'horizontal_forehand' || state === 'horizontal_backhand') {
-    const isBack = state === 'horizontal_backhand';
-    plotRotRect(c, s, -5, -3.5, -1.2, 1.2, IRON_GUARD, scale);
-    plotRotRect(c, s, -3.5, 1.0, -0.8, 0.8, HAFT_DARK, scale, false);
-    plotRotRect(c, s, 0.8, 2.4, -3.2, 3.2, IRON_GUARD, scale);
-    plotRotRect(c, s, 2.4, isBack ? 18.0 : 19.0, -1.0, 1.0, STEEL_DARK, scale);
-    plotRotRect(c, s, 2.4, isBack ? 18.5 : 19.5, isBack ? 0.0 : -1.0, isBack ? 1.0 : 0.0, STEEL_MID, scale);
-    plotRotRect(c, s, 3.0, isBack ? 20.5 : 21.5, isBack ? 0.25 : -0.75, isBack ? 0.9 : -0.1, STEEL_LIT, scale);
+  if (
+    state === 'horizontal_forehand' ||
+    state === 'horizontal_backhand' ||
+    state === 'diagonal_forehand' ||
+    state === 'diagonal_backhand'
+  ) {
+    const isBack = state === 'horizontal_backhand' || state === 'diagonal_backhand';
+    const isDiag = state === 'diagonal_forehand' || state === 'diagonal_backhand';
+    const bladeEnd = isDiag ? (isBack ? 21.5 : 22.0) : (isBack ? 19.5 : 20.5);
+    const tipEnd = bladeEnd + (isDiag ? 3.8 : 3.2);
+
+    plotRotRect(c, s, -3.6, -2.2, -1.1, 1.1, IRON_GUARD, scale);
+    plotRotRect(c, s, -3.2, -2.5, -0.7, 0.7, STEEL_MID, scale);
+    plotRotRect(c, s, -2.2, 1.1, -0.8, 0.8, HAFT_DARK, scale, false);
+    plotRotRect(c, s, 0.9, 2.5, -3.5, 3.5, IRON_GUARD, scale);
+    plotRotRect(c, s, 1.3, 2.1, isBack ? 0.6 : -2.8, isBack ? 2.8 : -0.6, STEEL_MID, scale);
+
+    plotRotRect(c, s, 2.5, bladeEnd, -1.25, 1.25, STEEL_DARK, scale);
+    plotRotRect(c, s, 2.5, bladeEnd + 0.5, isBack ? -1.25 : -0.15, isBack ? 0.15 : 1.25, STEEL_MID, scale);
+    plotRotRect(c, s, 3.2, bladeEnd + 1.2, isBack ? -1.25 : 0.35, isBack ? -0.35 : 1.25, STEEL_LIT, scale);
+    plotRotRect(c, s, bladeEnd, tipEnd - 1.2, -0.75, 0.75, STEEL_LIT, scale);
+    plotRotRect(c, s, tipEnd - 1.2, tipEnd, -0.35, 0.35, STEEL_LIT, scale);
     return;
   }
 
-  plotRotRect(c, s, -7, -5, -1.3, 1.3, IRON_GUARD, scale);
-  plotRotRect(c, s, -5, 1, -0.9, 0.9, HAFT_DARK, scale, false);
-  plotRotRect(c, s, 1, 2.8, -4.2, 4.2, IRON_GUARD, scale);
-  plotRotRect(c, s, 1.5, 2.3, -3.4, -1.4, STEEL_MID, scale);
-  plotRotRect(c, s, 2.8, 21.5, -1.5, 1.5, STEEL_DARK, scale);
-  plotRotRect(c, s, 2.8, 21.5, -1.5, 0.0, STEEL_MID, scale);
-  plotRotRect(c, s, 3.5, 21, -1.5, -0.65, STEEL_LIT, scale);
-  plotRotRect(c, s, 4.5, 16.5, -0.3, 0.35, STEEL_DEEP, scale, false);
-  plotRotRect(c, s, 21.5, 26, -0.95, 0.95, STEEL_LIT, scale);
-  plotRotRect(c, s, 26, 28, -0.4, 0.4, STEEL_LIT, scale);
+  plotRotRect(c, s, -3.8, -2.3, -1.25, 1.25, IRON_GUARD, scale);
+  plotRotRect(c, s, -3.4, -2.6, -0.8, 0.8, STEEL_MID, scale);
+  plotRotRect(c, s, -2.3, 1.2, -0.85, 0.85, HAFT_DARK, scale, false);
+  plotRotRect(c, s, 1.1, 2.9, -4.3, 4.3, IRON_GUARD, scale);
+  plotRotRect(c, s, 1.5, 2.3, -3.6, -1.2, STEEL_MID, scale);
+  plotRotRect(c, s, 2.9, 22.0, -1.55, 1.55, STEEL_DARK, scale);
+  plotRotRect(c, s, 2.9, 22.0, -1.55, 0.05, STEEL_MID, scale);
+  plotRotRect(c, s, 3.5, 21.5, -1.55, -0.7, STEEL_LIT, scale);
+  plotRotRect(c, s, 4.5, 16.5, -0.25, 0.35, STEEL_DEEP, scale, false);
+  plotRotRect(c, s, 22.0, 26.2, -0.95, 0.95, STEEL_LIT, scale);
+  plotRotRect(c, s, 26.2, 28.0, -0.4, 0.4, STEEL_LIT, scale);
 }
 
 // Bearded executioner's axe head reduced ~38% vs bulky club-axe with crescent edge & rear spike
@@ -346,7 +363,11 @@ export function getWeaponTipWorld(
         : weaponId === 'axe_2h'
           ? 25
           : weaponId === 'sword'
-            ? state === 'horizontal_forehand' || state === 'horizontal_backhand' ? 21 : 27
+            ? state === 'horizontal_forehand' || state === 'horizontal_backhand'
+              ? 23.5
+              : state === 'diagonal_forehand' || state === 'diagonal_backhand'
+                ? 25.5
+                : 28
             : 5;
   return {
     x: originX + Math.cos(angleRad) * reach * facing,

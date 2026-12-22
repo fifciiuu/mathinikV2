@@ -14,6 +14,7 @@ import {
 } from '../melee_poses.ts';
 import { ARCHETYPE_SPECS, type SkeletonRig } from '../skeletons.ts';
 import type { WeaponPerspectiveState } from '../weapon_states.ts';
+import { SWORD_CLIP_SET } from './sword_clips.ts';
 
 export const WEAPON_CLIP_SLOTS = [
   'idle',
@@ -98,6 +99,7 @@ export class WeaponClipRegistry {
 }
 
 export const DEFAULT_WEAPON_CLIP_REGISTRY = new WeaponClipRegistry();
+DEFAULT_WEAPON_CLIP_REGISTRY.register('sword', SWORD_CLIP_SET);
 
 export function registerWeaponClips(weaponId: WeaponId, clips: WeaponClipSet): void {
   DEFAULT_WEAPON_CLIP_REGISTRY.register(weaponId, clips);
@@ -129,13 +131,23 @@ export function applySampledClipToRig(
   sample: SampledWeaponAnimClip,
   idleIdx: number,
   blendMs: number,
+  aimElevationRad = 0,
 ): ClipPlaybackResult {
   const archId = rig.getArchetypeId();
+  const spec = ARCHETYPE_SPECS[archId];
   const basePose = evaluateMeleeStancePose(archId, weaponId, idleIdx);
+  const offHandPose =
+    weaponId === 'sword' && sample.gripOffDist === null
+      ? {
+          backShoulderRad: Math.max(0.22, Math.min(1.15, 0.32 - sample.torsoLeanRad * 0.7)),
+          backElbowFlexRad: Math.max(0.95, Math.min(1.85, 1.38 + sample.torsoLeanRad * 0.55)),
+        }
+      : {};
   rig.setIKOverride(null);
   rig.setCustomPose(
     {
       ...basePose,
+      ...offHandPose,
       rootOffsetX: sample.rootOffsetX,
       pelvisDropPx: sample.pelvisDropPx,
       torsoLeanRad: sample.torsoLeanRad,
@@ -149,14 +161,19 @@ export function applySampledClipToRig(
   const rootX = rig.getRootX();
   const floorY = rig.getFloorY();
   const facing = rig.getFacing();
+  const scaleY = spec.pelvisHeightPx / 18;
+  const aimLiftY = weaponId === 'sword' && aimElevationRad < 0 ? aimElevationRad * 8 : 0;
   const weaponPivot = {
-    x: rootX + (sample.rootOffsetX + sample.weaponPivotLocalX) * facing,
-    y: floorY - rig.getAirborneLiftPx() + sample.weaponPivotLocalY,
+    x: rootX + (sample.rootOffsetX + sample.weaponPivotLocalX * scaleY) * facing,
+    y: floorY - rig.getAirborneLiftPx() + sample.weaponPivotLocalY * scaleY + aimLiftY,
   };
+  const targetBladeAngle =
+    weaponId === 'sword' ? sample.weaponAngleRad + aimElevationRad : sample.weaponAngleRad;
+  const bladeLengthPx = weaponId === 'sword' ? 28 : getWeaponById(weaponId).reachPx;
 
   const grip = solveWeaponGripHands({
     weaponPivot,
-    weaponAngleRad: sample.weaponAngleRad,
+    weaponAngleRad: targetBladeAngle,
     gripMainDist: sample.gripMainDist,
     gripOffDist: sample.gripOffDist,
     handSlide: sample.handSlide,
@@ -165,8 +182,8 @@ export function applySampledClipToRig(
     floorY,
     frontShoulderLocal: { x: solved.frontArmLocal.shoulderX, y: solved.frontArmLocal.shoulderY },
     backShoulderLocal: { x: solved.backArmLocal.shoulderX, y: solved.backArmLocal.shoulderY },
-    spec: ARCHETYPE_SPECS[archId],
-    bladeLengthPx: getWeaponById(weaponId).reachPx,
+    spec,
+    bladeLengthPx,
     maxFloorY: floorY - 2,
     allowFloorContact: sample.allowFloorContact,
     ikOptions: {
@@ -192,11 +209,18 @@ export function applySampledClipToRig(
       : null,
   });
 
+  let resolvedAngleRad = grip.weaponAngleRad;
+  if (weaponId === 'sword') {
+    const solvedHand = rig.getSockets().hand_main;
+    const localHandAngle = facing === 1 ? solvedHand.angleRad : Math.PI - solvedHand.angleRad;
+    resolvedAngleRad = grip.weaponAngleRad - (localHandAngle - 0.55) - aimElevationRad;
+  }
+
   return {
     usedClip: true,
     sample,
     perspectiveState: sample.perspectiveState,
-    weaponAngleRad: grip.weaponAngleRad,
+    weaponAngleRad: resolvedAngleRad,
     trailActive: sample.trailActive,
     clampedToFloor: grip.clampedToFloor,
   };
@@ -235,6 +259,7 @@ export function applyWeaponActionClipPlayback(
   idleIdx: number,
   blendMs: number,
   registry: WeaponClipRegistry = DEFAULT_WEAPON_CLIP_REGISTRY,
+  aimElevationRad = 0,
 ): ClipPlaybackResult {
   const clip = slot !== null ? registry.getClip(weaponId, slot) : null;
   if (!clip) {
@@ -247,7 +272,7 @@ export function applyWeaponActionClipPlayback(
       clampedToFloor: false,
     };
   }
-  return applySampledClipToRig(rig, weaponId, sampleAnimClip(clip, elapsedMs), idleIdx, blendMs);
+  return applySampledClipToRig(rig, weaponId, sampleAnimClip(clip, elapsedMs), idleIdx, blendMs, aimElevationRad);
 }
 
 export function applyVictoryFlourishPlayback(
@@ -376,6 +401,7 @@ export function dispatchAttackerPhasePlayback(
       input.idleIdx,
       0,
       reg,
+      input.aimRad,
     );
     return { ...res, nextPoseKey: key };
   }

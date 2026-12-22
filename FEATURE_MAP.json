@@ -185,6 +185,7 @@
         "src/presentation/render/skeleton_specs.ts",
         "src/presentation/render/ik_solver.ts",
         "src/presentation/render/anim_clip.ts",
+        "src/presentation/render/clips/sword_clips.ts",
         "src/presentation/render/clips/clip_registry.ts",
         "src/presentation/render/skeleton_poses.ts",
         "src/presentation/render/skeleton_painter.ts",
@@ -208,9 +209,10 @@
         "tests/pools.test.ts",
         "tests/skeletons.test.ts",
         "tests/melee_choreography.test.ts",
-        "tests/combat_plumbing.test.ts"
+        "tests/combat_plumbing.test.ts",
+        "tests/sword_clips.test.ts"
       ],
-      "status": "implemented_pass_2b_0c",
+      "status": "implemented_pass_2b_m1",
       "description": "Dual-buffer 480–640x270 pixel compositor with adaptive-wide cosmetic corridor overscan, canonical 480-centered projection, snapPx(), bold 5x7/8x11 floaters, 3 priority pools, 5 articulated skeletons, 2-bone analytical IK & weapon grip rails, WeaponAnimClip & WeaponClipRegistry seam, unified BattleCamera (zero backdrop strobe), and #devlab right-side keybind rail."
     },
     "vfx": {
@@ -235,9 +237,10 @@
       ],
       "tests": [
         "tests/melee_choreography.test.ts",
-        "tests/combat_plumbing.test.ts"
+        "tests/combat_plumbing.test.ts",
+        "tests/sword_clips.test.ts"
       ],
-      "status": "implemented_pass_2b_0c"
+      "status": "implemented_pass_2b_m1"
     },
     "audio": {
       "entry": "src/presentation/audio/audio_director.ts",

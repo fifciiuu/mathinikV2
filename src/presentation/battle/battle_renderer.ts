@@ -14,6 +14,7 @@ import {
   renderSolvedSkeleton,
 } from '../render/skeletons.ts';
 import {
+  getWeaponTipWorld,
   renderDroppedMeleeWeapon,
   renderEquipGlint,
   renderFinisherGlint,
@@ -269,6 +270,53 @@ function emitFighterAdditiveGlow(
   }
 }
 
+function drawSwordVictoryEmberSparks(
+  compositor: DualBufferCompositor,
+  fighter: FighterRenderState,
+  glintProgress: number,
+  ox: number,
+  oy: number,
+): void {
+  const elapsedMs = glintProgress * 0.72 * 1650;
+  const hand = fighter.frame.sockets.hand_main;
+  const localHandAngle = fighter.facing === 1 ? hand.angleRad : Math.PI - hand.angleRad;
+  const bladeAngle = localHandAngle - 0.55 + fighter.aimElevationRad + fighter.swingAngleOffsetRad;
+  const tip = getWeaponTipWorld('sword', hand.x, hand.y, bladeAngle, fighter.facing, fighter.perspectiveState);
+
+  if (elapsedMs < 240 || (elapsedMs >= 840 && elapsedMs <= 1185)) {
+    const starP = elapsedMs < 240 ? elapsedMs / 240 : (elapsedMs - 840) / 345;
+    renderFinisherGlint(compositor, tip.x, tip.y, starP, ox, oy);
+  }
+
+  const beats: readonly (readonly [number, number, number])[] = [
+    [255, 470, 0],
+    [585, 820, 1],
+  ];
+  for (let b = 0; b < beats.length; b += 1) {
+    const beat = beats[b];
+    if (!beat) continue;
+    const [startMs, endMs, seed] = beat;
+    if (elapsedMs < startMs || elapsedMs > endMs) continue;
+    const u = (elapsedMs - startMs) / (endMs - startMs);
+    const fade = Math.max(0, 1 - u);
+    const steel = hexToAbgr('#e8eef7');
+    const ember = hexToAbgr('#f2a64e');
+    const hot = hexToAbgr('#fff3b0');
+    for (let i = 0; i < 10; i += 1) {
+      const ang = -0.85 + i * 0.24 + seed * 0.14;
+      const dist = 3 + (12 + i * 3.6) * u;
+      const sx = tip.x + Math.cos(ang) * dist * fighter.facing + ox;
+      const sy = tip.y + Math.sin(ang) * dist + u * u * 11 + oy;
+      const col = i % 3 === 0 ? hot : i % 2 === 0 ? ember : steel;
+      compositor.ditherPixel(sx, sy, col, fade);
+      if (i < 6 && fade > 0.24) {
+        compositor.drawLine(sx - fighter.facing * 3, sy - 1, sx, sy, col);
+      }
+    }
+    compositor.drawQuantizedGlow(tip.x + ox, tip.y + oy, 12, '#f2a64e', 0.5 * fade, 3);
+  }
+}
+
 export function renderBattleScene(
   compositor: DualBufferCompositor,
   snapshot: BattleSceneSnapshot,
@@ -361,7 +409,11 @@ export function renderBattleScene(
     });
   }
   if (snapshot.activeGlint) {
-    renderFinisherGlint(compositor, snapshot.activeGlint.x, snapshot.activeGlint.y, snapshot.activeGlint.progress, worldX, worldY);
+    if (snapshot.victoryFlourishRunning && attacker.weaponId === 'sword') {
+      drawSwordVictoryEmberSparks(compositor, attacker, snapshot.activeGlint.progress, worldX, worldY);
+    } else {
+      renderFinisherGlint(compositor, snapshot.activeGlint.x, snapshot.activeGlint.y, snapshot.activeGlint.progress, worldX, worldY);
+    }
   }
   if (snapshot.equipGlint) {
     renderEquipGlint(compositor, snapshot.equipGlint.x, snapshot.equipGlint.y, snapshot.equipGlint.progress, snapshot.equipGlint.isGauntletBurst, worldX, worldY);

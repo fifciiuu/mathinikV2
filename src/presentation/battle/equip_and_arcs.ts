@@ -319,6 +319,24 @@ export function emitHitFeedbackFx(
     verdict === 'Crit' && isFinalHit,
     risingBias,
   );
+  if (weaponId === 'sword' && verdict === 'Graze') {
+    for (let s = 0; s < 4; s += 1) {
+      pools.spawnCombatFx({
+        priority: POOL_PRIORITY.NORMAL,
+        maxLifeMs: 260 + rng.nextInt(0, 120),
+        layer: 'front',
+        shape: 'pixel',
+        x: defSockets.hurtbox.x - 1 + (rng.next() - 0.5) * 4,
+        y: defSockets.hurtbox.centerY + (rng.next() - 0.5) * 6,
+        vx: -8 - rng.next() * 14,
+        vy: -14 - rng.next() * 12,
+        gravityPxPerSec2: -12,
+        dragPerSec: 2.2,
+        sizePx: s % 2 === 0 ? 2 : 1,
+        colorHex: s % 2 === 0 ? '#9b93a8' : '#736c82',
+      });
+    }
+  }
   if (weaponId === 'greatsword' && (verdict === 'Normal' || (verdict === 'Crit' && isFinalHit))) {
     spawnGroundDustFx(pools, rng, defenderHomeX - 10, FLOOR_Y, isFinalHit && verdict === 'Crit' ? 16 : 9, '#c6d4e1');
   } else if (weaponId === 'axe_2h' && verdict === 'Crit' && isFinalHit) {
@@ -405,6 +423,14 @@ export function resolveFinisherGlintAnchor(
   weaponId: MeleeWeaponId,
 ): { readonly x: number; readonly y: number } {
   const sockets = attackerRig.getSockets();
+  if (weaponId === 'sword') {
+    const f = attackerRig.getFacing();
+    const hand = sockets.hand_main;
+    if (hand.y <= sockets.head.y + 6) {
+      return { x: hand.x - 8 * f, y: hand.y - 25 };
+    }
+    return { x: hand.x + 15 * f, y: hand.y - 16 };
+  }
   const anchor = weaponId === 'gauntlets' ? sockets.shoulder_r : sockets.hand_main;
   return {
     x: anchor.x + (weaponId === 'gauntlets' ? 2 : weaponId === 'greatsword' ? 0 : 8),

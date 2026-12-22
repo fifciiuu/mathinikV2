@@ -213,12 +213,24 @@ export function renderMeleeSlashArc(
   let bandPx = 6;
   let radiusX = arc.radiusPx;
 
-  if (arc.style === 'sword_horiz' || arc.style === 'sword_backhand' || arc.style === 'sword_deep_cleave') {
-    startA = arc.style === 'sword_backhand' ? 1.15 : -1.18;
-    endA = arc.style === 'sword_backhand' ? -1.18 : 1.15;
-    squashY = arc.style === 'sword_deep_cleave' ? 0.24 : 0.22;
-    bandPx = arc.style === 'sword_deep_cleave' ? 8 : 6;
-    radiusX = arc.style === 'sword_deep_cleave' ? arc.radiusPx * 1.18 : arc.radiusPx * 1.04;
+  if (arc.style === 'sword_horiz') {
+    startA = -1.72;
+    endA = 0.54;
+    squashY = 0.88;
+    bandPx = 7;
+    radiusX = arc.radiusPx * 1.08;
+  } else if (arc.style === 'sword_backhand') {
+    startA = 1.32;
+    endA = -0.96;
+    squashY = 0.9;
+    bandPx = 7;
+    radiusX = arc.radiusPx * 1.1;
+  } else if (arc.style === 'sword_deep_cleave') {
+    startA = -1.82;
+    endA = 0.68;
+    squashY = 0.94;
+    bandPx = 11;
+    radiusX = arc.radiusPx * 1.5;
   } else if (arc.style === 'greatsword_sweep') {
     startA = -1.28;
     endA = 1.12;
