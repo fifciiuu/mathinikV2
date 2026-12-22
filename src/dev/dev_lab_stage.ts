@@ -1,12 +1,16 @@
 import type { SeededRng } from '../core/rng.ts';
 import type { BiomeDefinition } from '../data/biomes.ts';
+import { drawParallaxArenaBackdrop } from '../presentation/battle/battle_renderer.ts';
+import {
+  type BattleCameraSnapshot,
+  createNeutralCameraSnapshot,
+  getCameraLayerOffsetY,
+} from '../presentation/battle/camera.ts';
 import {
   type DualBufferCompositor,
   FLOOR_Y,
   INK_CONTOUR_HEX,
-  LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
-  hexToAbgr,
 } from '../presentation/render/compositor.ts';
 import { POOL_PRIORITY, type RenderPools } from '../presentation/render/pools.ts';
 import type {
@@ -35,49 +39,12 @@ export function drawTestStageBackdrop(
   compositor: DualBufferCompositor,
   biome: BiomeDefinition,
   showGizmos: boolean,
+  camera: BattleCameraSnapshot = createNeutralCameraSnapshot(),
 ): void {
-  const pal = biome.palette;
-  compositor.clear(pal.skyTop);
-  compositor.fillRect(0, 38, LOGICAL_WIDTH, 66, hexToAbgr(pal.skyBottom));
-  compositor.fillRect(0, 104, LOGICAL_WIDTH, FLOOR_Y - 104, hexToAbgr(pal.farWall));
-
-  const archAbgr = hexToAbgr(pal.midArch);
-  const fogAbgr = hexToAbgr(pal.fogTint);
-  for (let ax = 16; ax < LOGICAL_WIDTH; ax += 96) {
-    compositor.fillRect(ax, 56, 14, FLOOR_Y - 56, archAbgr);
-    compositor.fillRect(ax + 14, 64, 68, 8, archAbgr);
-    compositor.fillRect(ax + 20, 72, 56, 6, fogAbgr);
-  }
-
-  const bracketAbgr = hexToAbgr('#282436');
-  const flameAbgr = hexToAbgr(pal.torchGlow);
-  const torchPositions = [96, 240, 384];
-  for (let i = 0; i < torchPositions.length; i += 1) {
-    const tx = torchPositions[i] ?? 240;
-    const ty = 114;
-    compositor.fillRect(tx - 1, ty, 3, 9, bracketAbgr);
-    compositor.fillRect(tx - 2, ty - 3, 5, 3, flameAbgr);
-    compositor.putPixel(tx, ty - 4, hexToAbgr('#ffd666'));
-    compositor.drawQuantizedGlow(tx, ty - 2, 26, pal.torchGlow, 0.56, 3);
-  }
-
-  const floorBaseAbgr = hexToAbgr(pal.floorBase);
-  const floorAccentAbgr = hexToAbgr(pal.floorAccent);
-  const inkAbgr = hexToAbgr(INK_CONTOUR_HEX);
-  compositor.fillRect(0, FLOOR_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - FLOOR_Y, floorBaseAbgr);
-  compositor.fillRect(0, FLOOR_Y, LOGICAL_WIDTH, 2, floorAccentAbgr);
-  compositor.fillRect(0, FLOOR_Y + 2, LOGICAL_WIDTH, 1, inkAbgr);
-
-  for (let sx = 0; sx < LOGICAL_WIDTH; sx += 32) {
-    compositor.fillRect(sx, FLOOR_Y + 3, 1, 14, inkAbgr);
-    compositor.fillRect(sx + 16, FLOOR_Y + 18, 1, LOGICAL_HEIGHT - (FLOOR_Y + 18), inkAbgr);
-  }
-  compositor.fillRect(0, FLOOR_Y + 17, LOGICAL_WIDTH, 1, inkAbgr);
-
+  drawParallaxArenaBackdrop(compositor, biome, showGizmos, camera);
   if (showGizmos) {
-    const guideAbgr = hexToAbgr('#5cd68d');
-    for (let gx = 0; gx < LOGICAL_WIDTH; gx += 6) compositor.putPixel(gx, FLOOR_Y, guideAbgr);
-    compositor.drawPixelText('FLOOR Y 216', 8, FLOOR_Y + 5, '#5cd68d', { outlineHex: INK_CONTOUR_HEX });
+    const offY = getCameraLayerOffsetY(camera);
+    compositor.drawPixelText('FLOOR Y 216', 8, FLOOR_Y + 5 + offY, '#5cd68d', { outlineHex: INK_CONTOUR_HEX });
   }
 }
 
@@ -86,13 +53,15 @@ export function seedInitialAmbientMotes(
   biome: BiomeDefinition | undefined,
   rng: SeededRng,
   count = 18,
+  minX = -64,
+  maxX = LOGICAL_WIDTH + 64,
 ): void {
   if (!biome) return;
   for (let i = 0; i < count; i += 1) {
     pools.spawnAmbient({
       kind: biome.ambientParticleKind,
       maxLifeMs: 1400 + rng.nextInt(0, 1200),
-      x: rng.nextInt(16, LOGICAL_WIDTH - 16),
+      x: rng.nextInt(minX, maxX),
       y: rng.nextInt(32, FLOOR_Y - 8),
       vx: (rng.next() - 0.5) * 8,
       vy: -4 - rng.next() * 7,

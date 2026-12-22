@@ -91,13 +91,23 @@ export const BATTLE_FSM_TRANSITIONS: readonly BattleFsmTransition[] = [
   },
   {
     from: 'DEATH_COLLAPSE',
-    to: 'REWARD_MODAL',
-    trigger: 'wave_cleared',
+    to: 'VICTORY_FLOURISH',
+    trigger: 'enemy_defeated',
   },
   {
     from: 'DEATH_COLLAPSE',
     to: 'OUTRO',
-    trigger: 'hero_fallen_or_escaped',
+    trigger: 'hero_fallen',
+  },
+  {
+    from: 'VICTORY_FLOURISH',
+    to: 'REWARD_MODAL',
+    trigger: 'wave_cleared',
+  },
+  {
+    from: 'VICTORY_FLOURISH',
+    to: 'OUTRO',
+    trigger: 'victory_outro',
   },
   {
     from: 'REWARD_MODAL',

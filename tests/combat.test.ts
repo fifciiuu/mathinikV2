@@ -4,7 +4,9 @@ import {
   DEFAULT_DODGE_CAP,
   QUICKSILVER_SPUR_DODGE_CAP,
   computeDodgeChance,
+  createBattleState,
   createCombatant,
+  dispatch,
   resolveHybridWeaponSwap,
   rollAgilityDodge,
 } from '../src/core/combat/combat_engine.ts';
@@ -47,6 +49,11 @@ import {
 import { SeededRng } from '../src/core/rng.ts';
 import type { ActionScript } from '../src/core/timing/action_schema.ts';
 import type { EnemyMove, WeaponSlotConfig } from '../src/core/types.ts';
+import {
+  SaveService,
+  resumeBattleStateFromActiveRun,
+  serializeBattleStateToActiveRun,
+} from '../src/storage/save_service.ts';
 
 const THREE_HIT_SCRIPT: ActionScript = {
   id: 'test_3hit_flurry',
@@ -88,7 +95,8 @@ const PINNACLE_ULTIMATE: EnemyMove = {
 };
 
 describe('Battle FSM & Mermaid exporter parity', () => {
-  it('verifies all 14 canonical states, full spine connectivity, and zero deadlocks', () => {
+  it('verifies all 15 canonical states, full spine connectivity, and zero deadlocks', () => {
+    expect(BATTLE_FSM_STATES).toHaveLength(15);
     expect(BATTLE_FSM_STATES).toEqual([
       'INTRO',
       'CORRIDOR',
@@ -101,6 +109,7 @@ describe('Battle FSM & Mermaid exporter parity', () => {
       'VERDICT_HOLD',
       'ACTION_CINEMATIC',
       'DEATH_COLLAPSE',
+      'VICTORY_FLOURISH',
       'REWARD_MODAL',
       'STAIRS',
       'OUTRO',
@@ -114,6 +123,11 @@ describe('Battle FSM & Mermaid exporter parity', () => {
     expect(() => assertTransition('PLAYER_TURN', 'REWARD_MODAL')).toThrow(
       InvalidFsmTransitionError,
     );
+    expect(canTransition('DEATH_COLLAPSE', 'REWARD_MODAL')).toBe(false);
+    expect(canTransition('DEATH_COLLAPSE', 'VICTORY_FLOURISH')).toBe(true);
+    expect(canTransition('DEATH_COLLAPSE', 'OUTRO')).toBe(true);
+    expect(canTransition('VICTORY_FLOURISH', 'REWARD_MODAL')).toBe(true);
+    expect(canTransition('VICTORY_FLOURISH', 'OUTRO')).toBe(true);
     expect(canTransition('PLAYER_TURN', 'TURN_STEP')).toBe(false);
     expect(canTransition('PLAYER_TURN', 'VERDICT_HOLD')).toBe(true);
     const chart = renderBattleFsmMermaid();
@@ -121,7 +135,98 @@ describe('Battle FSM & Mermaid exporter parity', () => {
     expect(chart).toContain('PLAYER_TURN --> VERDICT_HOLD : skip_verb_used');
     expect(chart).not.toContain('PLAYER_TURN --> TURN_STEP');
     expect(chart).toContain('DOT_TICK --> DEATH_COLLAPSE : lethal_dot_abort');
+    expect(chart).toContain('DEATH_COLLAPSE --> VICTORY_FLOURISH : enemy_defeated');
+    expect(chart).toContain('DEATH_COLLAPSE --> OUTRO : hero_fallen');
+    expect(chart).toContain('VICTORY_FLOURISH --> REWARD_MODAL : wave_cleared');
+    expect(chart).toContain('VICTORY_FLOURISH --> OUTRO : victory_outro');
     expect(chart).toContain('OUTRO --> [*]');
+  });
+
+  it('routes enemy defeat through VICTORY_FLOURISH, bypasses it on hero defeat, and preserves TURN_BOUNDARY SaveService persistence', async () => {
+    const hero = createCombatant({
+      id: 'hero_fsm',
+      name: 'Vagrant',
+      role: 'HERO',
+      classId: 'vagrant_bladesman',
+      maxHp: 120,
+      atk: 30,
+      def: 12,
+      res: 10,
+      spd: 110,
+      weapons: makeHybridWeapons(),
+    });
+    const enemy = createCombatant({
+      id: 'foe_fsm',
+      name: 'Pursuer',
+      role: 'PURSUER',
+      rank: 'REGULAR',
+      maxHp: 100,
+      atk: 18,
+      def: 8,
+      res: 8,
+      spd: 95,
+      movePool: makeEnemyMoves(),
+    });
+
+    const victoryCollapse = {
+      ...createBattleState({ phase: 'DEATH_COLLAPSE', player: hero, enemy: { ...enemy, hp: 0 }, rngSeed: 42 }),
+      outcome: 'VICTORY' as const,
+    };
+    const toFlourish = dispatch(victoryCollapse, { type: 'COMPLETE_DEATH_COLLAPSE' });
+    expect(toFlourish.nextState.phase).toBe('VICTORY_FLOURISH');
+    expect(toFlourish.events).toContainEqual({
+      type: 'PHASE_CHANGED',
+      from: 'DEATH_COLLAPSE',
+      to: 'VICTORY_FLOURISH',
+    });
+
+    const toReward = dispatch(toFlourish.nextState, { type: 'COMPLETE_VICTORY_FLOURISH' });
+    expect(toReward.nextState.phase).toBe('REWARD_MODAL');
+
+    const toVictoryOutro = dispatch(toFlourish.nextState, {
+      type: 'COMPLETE_VICTORY_FLOURISH',
+      directVictoryOutro: true,
+    });
+    expect(toVictoryOutro.nextState.phase).toBe('OUTRO');
+
+    const heroDefeatCollapse = {
+      ...createBattleState({ phase: 'DEATH_COLLAPSE', player: { ...hero, hp: 0 }, enemy, rngSeed: 43 }),
+      outcome: 'DEFEAT' as const,
+    };
+    const toDefeatOutro = dispatch(heroDefeatCollapse, { type: 'COMPLETE_DEATH_COLLAPSE' });
+    expect(toDefeatOutro.nextState.phase).toBe('OUTRO');
+    expect(toDefeatOutro.events.some((e) => e.type === 'PHASE_CHANGED' && e.to === 'VICTORY_FLOURISH')).toBe(false);
+
+    let activeTurn = createBattleState({
+      phase: 'WEAPON_SWAP',
+      player: hero,
+      enemy,
+      activeActorId: hero.id,
+      rngSeed: 901,
+    });
+    activeTurn = dispatch(activeTurn, { type: 'RESOLVE_WEAPON_SWAP' }).nextState;
+    expect(activeTurn.phase).toBe('PLAYER_TURN');
+
+    const saveService = new SaveService({ idbFactory: null });
+    const record = serializeBattleStateToActiveRun({
+      state: activeTurn,
+      checkpointKind: 'TURN_BOUNDARY',
+      savedAtMs: 1_750_000_000_000,
+      runicGoldEarned: 50,
+      remainingRedraws: 2,
+      maxRerolls: 1,
+      maxSkips: 1,
+    });
+    await saveService.saveActiveRun(record);
+    const loaded = await saveService.loadActiveRun();
+    const resumed = resumeBattleStateFromActiveRun({
+      record: loaded!,
+      heroTemplate: hero,
+      enemyTemplate: enemy,
+    });
+    expect(resumed.phase).toBe('PLAYER_TURN');
+    expect(resumed.activeProblem).toEqual(activeTurn.activeProblem);
+    expect(resumed.lockedProblemSeed).toBe(activeTurn.lockedProblemSeed);
   });
 });
 

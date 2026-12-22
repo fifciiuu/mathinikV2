@@ -1,6 +1,16 @@
+import type { DamageType } from '../core/combat/combat_types.ts';
 import { SeededRng } from '../core/rng.ts';
+import { getActionTotalDurationMs } from '../core/timing/action_schema.ts';
 import { MasterClock } from '../core/timing/master_clock.ts';
 import { BIOMES } from '../data/biomes.ts';
+import { renderBattleScene } from '../presentation/battle/battle_renderer.ts';
+import type {
+  BattleSceneSnapshot,
+  LanePreset,
+  MeleeVerdict,
+} from '../presentation/battle/battle_types.ts';
+import { createNeutralCameraSnapshot } from '../presentation/battle/camera.ts';
+import { BattleChoreographer } from '../presentation/battle/choreographer.ts';
 import { ClockDriver } from '../presentation/clock_driver.ts';
 import {
   type BufferDebugView,
@@ -10,38 +20,42 @@ import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
   MAX_LIGHT_BUFFER_ALPHA,
+  PORTRAIT_CROP_HEIGHT,
+  PORTRAIT_CROP_WIDTH,
+  PORTRAIT_DEFAULT_CROP_Y,
   type ViewportScaleMode,
   snapPx,
 } from '../presentation/render/compositor.ts';
+import type { MeleeWeaponId } from '../presentation/render/melee_poses.ts';
 import { type RenderPools, createRenderPools } from '../presentation/render/pools.ts';
 import {
-  type FacingDirection,
-  IDLE_FRAME_COUNT,
-  IDLE_FRAME_DURATION_MS,
-  POKE_POSE_BLEND_MS,
   SKELETON_ARCHETYPE_IDS,
   type SkeletonArchetypeId,
-  type SkeletonPoseId,
   SkeletonRig,
-  get12FpsFrameIndex,
 } from '../presentation/render/skeletons.ts';
 import {
   LINEUP_X,
   SHORT_NAMES,
   drawTestStageBackdrop,
-  emitDevLabPoolBurst,
   seedInitialAmbientMotes,
 } from './dev_lab_stage.ts';
+import { buildDevLabUi, nextDamageType, setButtonLabel } from './dev_lab_ui.ts';
 
-export type DevLabSelection = 'ALL_5' | SkeletonArchetypeId;
+export type DevLabBenchMode = 'melee' | 'skeletons';
 
 export interface DevLabSnapshot {
-  readonly selection: DevLabSelection;
-  readonly facing: FacingDirection;
+  readonly mode: DevLabBenchMode;
+  readonly weaponId: MeleeWeaponId;
+  readonly verdict: MeleeVerdict;
+  readonly targetArchetype: SkeletonArchetypeId;
+  readonly attackerArchetype: SkeletonArchetypeId;
+  readonly damageType: DamageType;
+  readonly forceDodge: boolean;
+  readonly forceLethal: boolean;
+  readonly showHolster: boolean;
+  readonly lanePreset: LanePreset;
+  readonly railHidden: boolean;
   readonly showGizmos: boolean;
-  readonly poseId: SkeletonPoseId;
-  readonly blendAlpha: number;
-  readonly idleFrame: number;
   readonly simTimeMs: number;
   readonly timeScale: number;
   readonly paused: boolean;
@@ -50,26 +64,32 @@ export interface DevLabSnapshot {
   readonly biomeId: string;
   readonly litPixels: number;
   readonly lightAlpha: number;
-  readonly ambientActive: number;
-  readonly combatFxActive: number;
-  readonly floaterActive: number;
+  readonly battle: BattleSceneSnapshot;
 }
 
 export interface DevLabController {
-  setSelection(selection: DevLabSelection): void;
-  setFacing(facing: FacingDirection): void;
+  setBenchMode(mode: DevLabBenchMode): void;
+  setWeapon(weaponId: MeleeWeaponId): void;
+  setVerdict(verdict: MeleeVerdict, autoPlay?: boolean): void;
+  setTargetArchetype(archetypeId: SkeletonArchetypeId): void;
+  setAttackerArchetype(archetypeId: SkeletonArchetypeId): void;
+  setDamageType(damageType: DamageType): void;
+  setForceDodge(enabled: boolean): void;
+  setForceLethal(enabled: boolean): void;
+  setShowHolster(enabled: boolean): void;
+  setLanePreset(preset: LanePreset): void;
+  setRailHidden(hidden: boolean): void;
   setGizmos(enabled: boolean): void;
-  setPose(poseId: SkeletonPoseId, blendMs?: number): void;
-  runPoseChain(): void;
+  setBiomeIndex(index: number): void;
+  setBufferView(view: BufferDebugView): void;
   setPaused(paused: boolean): void;
   setTimeScale(scale: number): void;
+  playStrike(): void;
+  playVictoryFlourish(): void;
+  swapEquip(targetWeaponId?: MeleeWeaponId): void;
+  resetBench(): void;
   stepManualMs(deltaMs: number): void;
-  scrubIdleFrame(frameIndex: number): void;
-  setViewportMode(mode: ViewportScaleMode): void;
-  setBufferView(view: BufferDebugView): void;
-  setBiomeIndex(index: number): void;
-  triggerPoolBurst(): void;
-  clearPools(): void;
+  scrubActionMs(targetActionMs: number): void;
   renderNow(): void;
   getSnapshot(): DevLabSnapshot;
   getCanvas(): HTMLCanvasElement;
@@ -82,42 +102,41 @@ declare global {
   }
 }
 
-function makeEl<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function makeBtn(label: string, ariaLabel: string, onClick: () => void, primary = false): HTMLButtonElement {
-  const btn = makeEl('button', primary ? 'devlab-btn devlab-btn-primary' : 'devlab-btn', label);
-  btn.type = 'button';
-  btn.setAttribute('aria-label', ariaLabel);
-  btn.addEventListener('click', onClick);
-  return btn;
-}
-
 export function mountDevLab(root: HTMLElement): DevLabController {
   const clock = new MasterClock({ initialPhase: 'ACTION_CINEMATIC', timeScale: 1 });
   const compositor = new DualBufferCompositor({ lightAlpha: MAX_LIGHT_BUFFER_ALPHA });
   const pools: RenderPools = createRenderPools();
-  const rng = new SeededRng(0x2a5f91c3);
+  const rng = new SeededRng(0x2b15f91c);
 
-  let selection: DevLabSelection = 'ALL_5';
-  let facing: FacingDirection = 1;
+  let mode: DevLabBenchMode = 'melee';
+  let weaponId: MeleeWeaponId = 'sword';
+  let verdict: MeleeVerdict = 'Normal';
+  let targetArchetype: SkeletonArchetypeId = 'Humanoid';
+  let attackerArchetype: SkeletonArchetypeId = 'Humanoid';
+  let damageType: DamageType = 'PHYSICAL';
+  let forceDodge = false;
+  let forceLethal = false;
+  let showHolster = false;
+  let lanePreset: LanePreset = 'desktop';
+  let railHidden = false;
   let showGizmos = false;
-  let activePoseId: SkeletonPoseId = 'idle';
-  let viewportMode: ViewportScaleMode = 'integer-fit';
-  let portraitPreviewFit = false;
   let biomeIndex = 0;
   let ambientAccumulatorMs = 0;
-  const scheduledChainTaskIds: number[] = [];
+  let manualNowMs = 1000;
 
-  const rigs: Readonly<Record<SkeletonArchetypeId, SkeletonRig>> = {
+  const choreographer = new BattleChoreographer({
+    clock,
+    pools,
+    attackerArchetype,
+    defenderArchetype: targetArchetype,
+    attackerWeapon: weaponId,
+    defenderWeapon: 'sword',
+    holsterWeapon: null,
+    lanePreset,
+    rngSeed: 0x2b1a55,
+  });
+
+  const lineupRigs: Readonly<Record<SkeletonArchetypeId, SkeletonRig>> = {
     Humanoid: new SkeletonRig({ archetypeId: 'Humanoid', rootX: LINEUP_X.Humanoid }),
     HeavyBrute: new SkeletonRig({ archetypeId: 'HeavyBrute', rootX: LINEUP_X.HeavyBrute }),
     FloatingCaster: new SkeletonRig({ archetypeId: 'FloatingCaster', rootX: LINEUP_X.FloatingCaster }),
@@ -125,257 +144,265 @@ export function mountDevLab(root: HTMLElement): DevLabController {
     ColossalPinnacle: new SkeletonRig({ archetypeId: 'ColossalPinnacle', rootX: LINEUP_X.ColossalPinnacle }),
   };
 
-  seedInitialAmbientMotes(pools, BIOMES[0], rng, 18);
+  seedInitialAmbientMotes(pools, BIOMES[0], rng, 14);
 
-  const shell = makeEl('div', 'devlab-shell');
-  const topBar = makeEl('header', 'devlab-topbar');
-  const brand = makeEl('div', 'devlab-brand', 'MATHINIK V2 DEVLAB PASS 2A');
-  const telemetryStrip = makeEl('div', 'devlab-telemetry numeric');
-
-  const pillClock = makeEl('span', 'devlab-pill', 'T 0MS F0 1.00X');
-  const pillPose = makeEl('span', 'devlab-pill', 'POSE IDLE 100%');
-  const pillLight = makeEl('span', 'devlab-pill', 'LIGHT 0.72');
-  const pillPools = makeEl('span', 'devlab-pill', 'AMB 0 FX 0 FLT 0');
-  const pillViewport = makeEl('span', 'devlab-pill', '480X270 1X');
-  telemetryStrip.append(pillClock, pillPose, pillLight, pillPools, pillViewport);
-  topBar.append(brand, telemetryStrip);
-
-  const stageWrap = makeEl('section', 'devlab-stage-wrap');
-  stageWrap.setAttribute('aria-label', 'Live 480x270 dual-buffer arena stage');
-  const arenaCanvas = makeEl('canvas', 'devlab-canvas');
-  stageWrap.append(arenaCanvas);
-
-  const deck = makeEl('section', 'devlab-deck');
-  const rowRig = makeEl('div', 'devlab-row');
-  const rigButtons = new Map<DevLabSelection, HTMLButtonElement>();
-  const addSelectionBtn = (key: DevLabSelection, label: string): void => {
-    const btn = makeBtn(label, `Select ${label}`, () => setSelection(key));
-    btn.dataset.selection = key;
-    rigButtons.set(key, btn);
-    rowRig.append(btn);
-  };
-  addSelectionBtn('ALL_5', '5 UP LINEUP');
-  addSelectionBtn('Humanoid', 'HUMANOID');
-  addSelectionBtn('HeavyBrute', 'HEAVY BRUTE');
-  addSelectionBtn('FloatingCaster', 'CASTER');
-  addSelectionBtn('ClockworkConstruct', 'CLOCKWORK');
-  addSelectionBtn('ColossalPinnacle', 'PINNACLE');
-
-  const btnFacing = makeBtn('FACING +X', 'Toggle facing orientation', () => setFacing(facing === 1 ? -1 : 1));
-  btnFacing.dataset.control = 'facing';
-  const btnGizmos = makeBtn('GIZMOS OFF', 'Toggle live socket gizmos and hurtbox', () => setGizmos(!showGizmos));
-  btnGizmos.dataset.control = 'gizmos';
-  rowRig.append(btnFacing, btnGizmos);
-
-  const rowPoses = makeEl('div', 'devlab-row');
-  const poseButtons = new Map<SkeletonPoseId, HTMLButtonElement>();
-  const addPoseBtn = (poseId: SkeletonPoseId, label: string, blendMs?: number): void => {
-    const btn = makeBtn(label, `Trigger ${label} pose`, () => {
-      cancelChainTasks();
-      setPose(poseId, blendMs);
-    });
-    btn.dataset.pose = poseId;
-    poseButtons.set(poseId, btn);
-    rowPoses.append(btn);
-  };
-  addPoseBtn('idle', 'IDLE');
-  addPoseBtn('windup', 'WINDUP');
-  addPoseBtn('strike', 'STRIKE');
-  addPoseBtn('flinch', 'FLINCH');
-  addPoseBtn('poke', 'POKE 35MS', POKE_POSE_BLEND_MS);
-
-  const btnChain = makeBtn('CHAIN SEQUENCE', 'Run idle to windup to strike to flinch to idle sequence', () => runPoseChain(), true);
-  btnChain.dataset.control = 'chain';
-  const btnBurst = makeBtn('BURST POOLS', 'Spawn priority-protected combatFx glow burst and floater', () => triggerPoolBurst());
-  btnBurst.dataset.control = 'burst';
-  const btnBiome = makeBtn('BIOME PRISON CELLS', 'Cycle 8 arena biomes', () => setBiomeIndex((biomeIndex + 1) % BIOMES.length));
-  btnBiome.dataset.control = 'biome';
-  rowPoses.append(btnChain, btnBurst, btnBiome);
-
-  const rowTimeAndView = makeEl('div', 'devlab-row');
-  const btnSpeed1x = makeBtn('1.0X', 'Run at normal speed', () => { setPaused(false); setTimeScale(1); });
-  const btnSpeedSlow = makeBtn('0.25X SLOW', 'Run at quarter slow motion', () => { setPaused(false); setTimeScale(0.25); });
-  btnSpeedSlow.dataset.control = 'slowmo';
-  const btnPause = makeBtn('PAUSE', 'Toggle clock pause', () => setPaused(!clock.isPaused()));
-  btnPause.dataset.control = 'pause';
-  const btnStepFrame = makeBtn('+1 FRAME', 'Step one 12 FPS frame forward', () => { setPaused(true); stepManualMs(IDLE_FRAME_DURATION_MS); });
-
-  const scrubWrap = makeEl('label', 'devlab-scrub-wrap');
-  const scrubText = makeEl('span', 'devlab-scrub-label numeric', 'SCRUB F0');
-  const scrubInput = makeEl('input', 'devlab-scrubber');
-  scrubInput.type = 'range';
-  scrubInput.min = '0';
-  scrubInput.max = String(IDLE_FRAME_COUNT - 1);
-  scrubInput.step = '1';
-  scrubInput.value = '0';
-  scrubInput.setAttribute('aria-label', '12 FPS idle frame scrubber');
-  scrubInput.addEventListener('input', () => {
-    const idx = Number.parseInt(scrubInput.value, 10);
-    scrubIdleFrame(Number.isFinite(idx) ? idx : 0);
+  const ui = buildDevLabUi({
+    onSelectWeapon: (id) => setWeapon(id),
+    onSelectVerdict: (v) => setVerdict(v, true),
+    onPlayStrike: () => playStrike(),
+    onPlayVictory: () => playVictoryFlourish(),
+    onSwapEquip: () => swapEquip(),
+    onReset: () => resetBench(),
+    onSelectTarget: (arch) => setTargetArchetype(arch),
+    onToggleDodge: () => setForceDodge(!forceDodge),
+    onToggleLethal: () => setForceLethal(!forceLethal),
+    onToggleHolster: () => setShowHolster(!showHolster),
+    onCycleDamageType: () => setDamageType(nextDamageType(damageType)),
+    onSetSpeed: (s) => { setPaused(false); setTimeScale(s); },
+    onToggleSlowMo: () => toggleSlowMo(),
+    onTogglePause: () => setPaused(!clock.isPaused()),
+    onStepFrame: () => { setPaused(true); stepManualMs(16); },
+    onScrubPercent: (pct) => {
+      const snap = choreographer.getSnapshot();
+      const total = snap.actionDurationMs > 0 ? snap.actionDurationMs : 820;
+      scrubActionMs((pct / 100) * total);
+    },
+    onTogglePortrait: () => setLanePreset(lanePreset === 'portrait' ? 'desktop' : 'portrait'),
+    onToggleRail: () => setRailHidden(!railHidden),
+    onToggleGizmos: () => setGizmos(!showGizmos),
+    onCycleBiome: () => setBiomeIndex((biomeIndex + 1) % BIOMES.length),
+    onCycleBufferView: () => {
+      const curr = compositor.getDebugView();
+      setBufferView(curr === 'composited' ? 'light-only' : curr === 'light-only' ? 'color-only' : 'composited');
+    },
+    onToggleBenchMode: () => setBenchMode(mode === 'melee' ? 'skeletons' : 'melee'),
   });
-  scrubWrap.append(scrubText, scrubInput);
 
-  const btnViewFit = makeBtn('480X270 FIT', '480x270 integer fit preview', () => { portraitPreviewFit = false; setViewportMode('integer-fit'); });
-  const btnViewCover = makeBtn('480X270 COVER', '480x270 non-16:9 desktop integer cover', () => { portraitPreviewFit = false; setViewportMode('desktop-cover'); });
-  const btnViewPortrait = makeBtn('320X210 PORTRAIT', '320x210 Portrait crop preview', () => { portraitPreviewFit = true; setViewportMode('portrait-crop'); });
-  btnViewPortrait.dataset.control = 'portrait';
+  root.replaceChildren(ui.shell);
 
-  const btnLightMode = makeBtn('LIGHT COMPOSITED', 'Cycle colorBuf and lightBuf inspection', () => {
-    const curr = compositor.getDebugView();
-    setBufferView(curr === 'composited' ? 'light-only' : curr === 'light-only' ? 'color-only' : 'composited');
-  });
-  btnLightMode.dataset.control = 'lightview';
-
-  rowTimeAndView.append(btnSpeed1x, btnSpeedSlow, btnPause, btnStepFrame, scrubWrap, btnViewFit, btnViewCover, btnViewPortrait, btnLightMode);
-  deck.append(rowRig, rowPoses, rowTimeAndView);
-  shell.append(topBar, stageWrap, deck);
-  root.replaceChildren(shell);
-
-  function cancelChainTasks(): void {
-    while (scheduledChainTaskIds.length > 0) {
-      const id = scheduledChainTaskIds.pop();
-      if (id !== undefined) clock.cancelTask(id);
-    }
+  function resolvePairedWeapon(active: MeleeWeaponId): MeleeWeaponId {
+    if (active === 'axe_2h') return 'gauntlets';
+    if (active === 'gauntlets') return 'axe_2h';
+    if (active === 'sword') return 'greatsword';
+    if (active === 'greatsword') return 'sword';
+    return 'sword';
   }
 
-  function syncRigPositions(): void {
-    for (const id of SKELETON_ARCHETYPE_IDS) {
-      rigs[id].setFacing(facing);
-      rigs[id].setRootX(selection === 'ALL_5' ? LINEUP_X[id] : LOGICAL_WIDTH * 0.5);
-    }
+  function resolveHolsterWeapon(active: MeleeWeaponId): MeleeWeaponId | null {
+    if (!showHolster) return null;
+    const paired = resolvePairedWeapon(active);
+    return paired === 'gauntlets' ? null : paired;
   }
 
-  function activeRigList(): readonly SkeletonRig[] {
-    return selection === 'ALL_5' ? SKELETON_ARCHETYPE_IDS.map((id) => rigs[id]) : [rigs[selection]];
+  function toggleSlowMo(): void {
+    const isSlow = Math.abs(clock.getTimeScale() - 0.25) < 0.01;
+    setPaused(false);
+    setTimeScale(isSlow ? 1 : 0.25);
   }
 
-  function syncButtonStates(): void {
-    for (const [key, btn] of rigButtons.entries()) btn.classList.toggle('is-active', key === selection);
-    for (const [poseKey, btn] of poseButtons.entries()) btn.classList.toggle('is-active', poseKey === activePoseId);
-    btnFacing.textContent = facing === 1 ? 'FACING +X' : 'FACING -X';
-    btnGizmos.textContent = showGizmos ? 'GIZMOS ON' : 'GIZMOS OFF';
-    btnGizmos.classList.toggle('is-active', showGizmos);
+  function syncUiState(): void {
+    const activeWep = choreographer.getAttackerWeapon();
+    weaponId = activeWep;
+    for (const [id, btn] of ui.weaponBtns.entries()) btn.classList.toggle('is-active', id === weaponId);
+    for (const [v, btn] of ui.verdictBtns.entries()) btn.classList.toggle('is-active', v === verdict);
+    for (const [arch, btn] of ui.targetBtns.entries()) btn.classList.toggle('is-active', arch === targetArchetype);
+
+    ui.btnDodge.classList.toggle('is-active', forceDodge);
+    ui.btnLethal.classList.toggle('is-active', forceLethal);
+    ui.btnVictory.classList.toggle('is-active', choreographer.isVictoryFlourishRunning());
+    ui.btnHolster.classList.toggle('is-active', showHolster);
+    ui.btnSwapEquip.classList.toggle('is-active', choreographer.isEquipSwapRunning());
+    setButtonLabel(ui.btnDamageType, `DMG ${damageType === 'PHYSICAL' ? 'PHYS' : damageType}`);
+    ui.btnDamageType.classList.toggle('is-active', damageType !== 'PHYSICAL');
 
     const paused = clock.isPaused();
     const scale = clock.getTimeScale();
-    btnPause.textContent = paused ? 'RESUME' : 'PAUSE';
-    btnPause.classList.toggle('is-active', paused);
-    btnSpeed1x.classList.toggle('is-active', !paused && Math.abs(scale - 1) < 0.01);
-    btnSpeedSlow.classList.toggle('is-active', !paused && Math.abs(scale - 0.25) < 0.01);
+    setButtonLabel(ui.btnPause, paused ? 'PLAY' : 'PAUSE');
+    ui.btnPause.classList.toggle('is-active', paused);
+    ui.btnSpeed1x.classList.toggle('is-active', !paused && Math.abs(scale - 1) < 0.01);
+    ui.btnSpeedSlow.classList.toggle('is-active', !paused && Math.abs(scale - 0.25) < 0.01);
 
-    btnViewFit.classList.toggle('is-active', viewportMode === 'integer-fit' && !portraitPreviewFit);
-    btnViewCover.classList.toggle('is-active', viewportMode === 'desktop-cover');
-    btnViewPortrait.classList.toggle('is-active', viewportMode === 'portrait-crop');
+    ui.btnPortrait.classList.toggle('is-active', lanePreset === 'portrait');
+    ui.shell.classList.toggle('is-rail-hidden', railHidden);
+    ui.btnHideRail.classList.toggle('is-active', railHidden);
+    ui.btnGizmos.classList.toggle('is-active', showGizmos);
+
+    const biome = BIOMES[biomeIndex] ?? BIOMES[0];
+    if (biome) setButtonLabel(ui.btnBiome, biome.name.split(' ')[0]?.toUpperCase() ?? 'PRISON');
 
     const view = compositor.getDebugView();
-    btnLightMode.textContent = view === 'composited' ? 'LIGHT COMPOSITED' : view === 'light-only' ? 'LIGHTBUF ONLY' : 'COLORBUF ONLY';
-    btnLightMode.classList.toggle('is-active', view !== 'composited');
+    setButtonLabel(ui.btnLight, view === 'composited' ? 'COMP' : view === 'light-only' ? 'LIGHT' : 'COLOR');
+    ui.btnLight.classList.toggle('is-active', view !== 'composited');
 
-    const biome = BIOMES[biomeIndex] ?? BIOMES[0];
-    if (biome) btnBiome.textContent = `BIOME ${biome.name.toUpperCase()}`;
+    setButtonLabel(ui.btnMode, mode === 'melee' ? 'MELEE' : '5-UP');
+    ui.btnMode.classList.toggle('is-active', mode === 'skeletons');
   }
 
-  function stepSimulation(simDtMs: number, simTimeMs: number): void {
+  function spawnAmbientIfDue(simDtMs: number): void {
     const biome = BIOMES[biomeIndex] ?? BIOMES[0];
-    if (simDtMs > 0 && biome) {
-      ambientAccumulatorMs += simDtMs;
-      while (ambientAccumulatorMs >= 140) {
-        ambientAccumulatorMs -= 140;
-        const glowing = biome.ambientParticleKind === 'ember' || biome.ambientParticleKind === 'rune_mote';
-        pools.spawnAmbient({
-          kind: biome.ambientParticleKind,
-          maxLifeMs: 2200,
-          x: rng.nextInt(12, LOGICAL_WIDTH - 12),
-          y: FLOOR_Y - rng.nextInt(6, 128),
-          vx: (rng.next() - 0.5) * 10,
-          vy: -6 - rng.next() * 9,
-          colorHex: biome.palette.rimLight,
-          lightColorHex: glowing ? biome.palette.torchGlow : null,
-          lightRadiusPx: 6,
-          lightIntensity: 0.3,
-          driftAmpPx: 6,
-          driftPhaseRad: rng.next() * 6.28,
-        });
-      }
-      pools.stepAll(simDtMs);
+    if (!biome || simDtMs <= 0) return;
+    const spawnIntervalMs = 160 * (LOGICAL_WIDTH / compositor.width);
+    const minX = snapPx(compositor.visibleMinX + 12);
+    const maxX = snapPx(compositor.visibleMaxX - 12);
+    ambientAccumulatorMs += simDtMs;
+    while (ambientAccumulatorMs >= spawnIntervalMs) {
+      ambientAccumulatorMs -= spawnIntervalMs;
+      const glowing = biome.ambientParticleKind === 'ember' || biome.ambientParticleKind === 'rune_mote';
+      pools.spawnAmbient({
+        kind: biome.ambientParticleKind,
+        maxLifeMs: 2200,
+        x: rng.nextInt(minX, maxX),
+        y: FLOOR_Y - rng.nextInt(6, 128),
+        vx: (rng.next() - 0.5) * 10,
+        vy: -6 - rng.next() * 9,
+        colorHex: biome.palette.rimLight,
+        lightColorHex: glowing ? biome.palette.torchGlow : null,
+        lightRadiusPx: 6,
+        lightIntensity: 0.28,
+        driftAmpPx: 5,
+        driftPhaseRad: rng.next() * 6.28,
+      });
     }
-    for (const id of SKELETON_ARCHETYPE_IDS) rigs[id].step(simDtMs, simTimeMs);
   }
 
   function renderFrame(): void {
     const biome = BIOMES[biomeIndex] ?? BIOMES[0];
     if (!biome) return;
 
-    drawTestStageBackdrop(compositor, biome, showGizmos);
-    pools.renderAmbientAndBackFx(compositor);
+    const viewportMode: ViewportScaleMode = lanePreset === 'portrait' ? 'fit-16x9' : 'adaptive-wide';
+    const cropOverride =
+      lanePreset === 'portrait'
+        ? { width: PORTRAIT_CROP_WIDTH, height: PORTRAIT_CROP_HEIGHT, y: PORTRAIT_DEFAULT_CROP_Y }
+        : undefined;
+    const rect = ui.stageWrap.getBoundingClientRect();
+    const cw = rect.width > 0 ? rect.width : LOGICAL_WIDTH * 2;
+    const ch = rect.height > 0 ? rect.height : LOGICAL_HEIGHT * 2;
+    const prepLayout = compositor.syncViewport(cw, ch, viewportMode, LOGICAL_WIDTH * 0.5, cropOverride);
+    choreographer.getCamera().setViewOriginOffsetX(prepLayout.viewOriginOffsetX);
 
-    const visibleRigs = activeRigList();
-    for (let i = 0; i < visibleRigs.length; i += 1) {
-      const rig = visibleRigs[i];
-      if (!rig) continue;
-      rig.render(compositor, { biomeRimHex: biome.palette.rimLight });
-      if (showGizmos) {
-        rig.renderGizmos(compositor, { showLabels: selection !== 'ALL_5', showHurtbox: true });
-        if (selection === 'ALL_5') {
-          const id = rig.getArchetypeId();
+    const battleSnap = choreographer.getSnapshot();
+    if (mode === 'melee') {
+      renderBattleScene(compositor, battleSnap, {
+        biome,
+        pools,
+        showGizmos,
+        drawBackdrop: drawTestStageBackdrop,
+      });
+    } else {
+      const ox = prepLayout.viewOriginOffsetX;
+      drawTestStageBackdrop(compositor, biome, showGizmos, createNeutralCameraSnapshot(ox));
+      pools.renderAmbientAndBackFx(compositor);
+      for (const id of SKELETON_ARCHETYPE_IDS) {
+        const rig = lineupRigs[id];
+        rig.render(compositor, { biomeRimHex: biome.palette.rimLight, offsetX: ox });
+        if (showGizmos) {
+          rig.renderGizmos(compositor, { showLabels: false, showHurtbox: true, offsetX: ox });
           const hb = rig.getSockets().hurtbox;
-          compositor.drawPixelText(SHORT_NAMES[id], rig.getRootX(), Math.max(8, hb.y - 9), '#e2b144', {
-            align: 'center', outlineHex: INK_CONTOUR_HEX,
+          compositor.drawPixelText(SHORT_NAMES[id], rig.getRootX() + ox, Math.max(8, hb.y - 9), '#e2b144', {
+            align: 'center',
+            outlineHex: INK_CONTOUR_HEX,
           });
         }
       }
+      pools.renderFrontFxAndFloaters(compositor);
     }
 
-    pools.renderFrontFxAndFloaters(compositor);
+    const layout = compositor.present(ui.canvas, cw, ch, viewportMode, LOGICAL_WIDTH * 0.5, cropOverride);
 
-    const rect = stageWrap.getBoundingClientRect();
-    const cw = rect.width > 0 ? rect.width : LOGICAL_WIDTH * 2;
-    const ch = rect.height > 0 ? rect.height : LOGICAL_HEIGHT * 2;
-    const layout = compositor.present(arenaCanvas, cw, ch, viewportMode, LOGICAL_WIDTH * 0.5);
-
+    const stats = pools.getTelemetry();
     const simMs = clock.getSimTimeMs();
-    const fIdx = get12FpsFrameIndex(simMs);
-    const leadRig = visibleRigs[0] ?? rigs.Humanoid;
-    const blendPct = snapPx(leadRig.getBlendAlpha() * 100);
-    const poolStats = pools.getTelemetry();
-
-    pillClock.textContent = `T ${snapPx(simMs)}MS F${fIdx} ${clock.getTimeScale().toFixed(2)}X`;
-    pillPose.textContent = `POSE ${leadRig.getPoseId().toUpperCase()} ${blendPct}%`;
-    pillLight.textContent = `LIGHT ${compositor.getLightAlpha().toFixed(2)} PX ${compositor.countLitPixels()}`;
-    pillPools.textContent = `AMB ${poolStats.ambient.activeCount}:${poolStats.ambient.capacity} FX ${poolStats.combatFx.activeCount}:${poolStats.combatFx.capacity} FLT ${poolStats.floater.activeCount}:${poolStats.floater.capacity}`;
-    pillViewport.textContent = `${layout.sourceWidth}X${layout.sourceHeight} ${layout.scale}X`;
-    scrubText.textContent = `SCRUB F${fIdx}`;
-    if (!clock.isPaused()) scrubInput.value = String(fIdx);
+    const pct = battleSnap.actionDurationMs > 0
+      ? Math.min(100, snapPx((battleSnap.actionElapsedMs / battleSnap.actionDurationMs) * 100))
+      : 0;
+    const scaleText = `${layout.scale.toFixed(2)}X`;
+    ui.pillClock.textContent = `T ${snapPx(simMs)}MS ${clock.getTimeScale().toFixed(2)}X${clock.isHitstopActive() ? ' HITSTOP' : ''}`;
+    ui.pillAction.textContent = `${weaponId.toUpperCase()} ${verdict.toUpperCase()} ${battleSnap.actionRunning ? `${snapPx(battleSnap.actionElapsedMs)}MS` : battleSnap.victoryFlourishRunning ? 'VICTORY' : 'READY'}`;
+    ui.pillStandoff.textContent = `CAM ${snapPx(battleSnap.camera.x)} DASHX ${snapPx(battleSnap.dashX)} HP ${battleSnap.defenderHp}`;
+    ui.pillPools.textContent = `FX ${stats.combatFx.activeCount} FLT ${stats.floater.activeCount}`;
+    ui.pillViewport.textContent = `${layout.sourceWidth}X${layout.sourceHeight} ${scaleText}`;
+    ui.scrubLabel.textContent = `SCRUB ${pct}%`;
+    if (!clock.isPaused() && battleSnap.actionRunning) ui.scrubInput.value = String(pct);
   }
 
-  function setSelection(next: DevLabSelection): void { selection = next; syncRigPositions(); syncButtonStates(); renderFrame(); }
-  function setFacing(next: FacingDirection): void { facing = next; syncRigPositions(); syncButtonStates(); renderFrame(); }
-  function setGizmos(enabled: boolean): void { showGizmos = enabled; syncButtonStates(); renderFrame(); }
-
-  function setPose(poseId: SkeletonPoseId, blendMs?: number): void {
-    activePoseId = poseId;
-    for (const id of SKELETON_ARCHETYPE_IDS) {
-      if (poseId === 'poke') rigs[id].triggerPoke();
-      else rigs[id].setPose(poseId, blendMs !== undefined ? { blendMs } : undefined);
+  function setBenchMode(next: DevLabBenchMode): void { mode = next; syncUiState(); renderFrame(); }
+  function setWeapon(next: MeleeWeaponId): void {
+    weaponId = next;
+    choreographer.setAttackerWeapon(next);
+    choreographer.setHolsterWeapon(resolveHolsterWeapon(next));
+    syncUiState();
+    renderFrame();
+  }
+  function setVerdict(next: MeleeVerdict, autoPlay = false): void {
+    verdict = next;
+    syncUiState();
+    if (autoPlay) playStrike();
+    else renderFrame();
+  }
+  function setTargetArchetype(arch: SkeletonArchetypeId): void { targetArchetype = arch; choreographer.setDefenderArchetype(arch); syncUiState(); renderFrame(); }
+  function setAttackerArchetype(arch: SkeletonArchetypeId): void { attackerArchetype = arch; choreographer.setAttackerArchetype(arch); syncUiState(); renderFrame(); }
+  function setDamageType(next: DamageType): void { damageType = next; syncUiState(); renderFrame(); }
+  function setForceDodge(enabled: boolean): void { forceDodge = enabled; if (enabled) forceLethal = false; syncUiState(); renderFrame(); }
+  function setForceLethal(enabled: boolean): void { forceLethal = enabled; if (enabled) forceDodge = false; syncUiState(); renderFrame(); }
+  function setShowHolster(enabled: boolean): void { showHolster = enabled; choreographer.setHolsterWeapon(resolveHolsterWeapon(weaponId)); syncUiState(); renderFrame(); }
+  function setLanePreset(preset: LanePreset): void { lanePreset = preset; choreographer.setLanePreset(preset); syncUiState(); renderFrame(); }
+  function setRailHidden(hidden: boolean): void { railHidden = hidden; syncUiState(); renderFrame(); }
+  function setGizmos(enabled: boolean): void { showGizmos = enabled; syncUiState(); renderFrame(); }
+  function setBiomeIndex(index: number): void {
+    biomeIndex = ((index % BIOMES.length) + BIOMES.length) % BIOMES.length;
+    const biome = BIOMES[biomeIndex];
+    if (biome) {
+      choreographer.setFloorY(biome.floorY);
+      for (const id of SKELETON_ARCHETYPE_IDS) lineupRigs[id].setFloorY(biome.floorY);
     }
-    syncButtonStates();
+    syncUiState();
+    renderFrame();
+  }
+  function setBufferView(view: BufferDebugView): void { compositor.setDebugView(view); syncUiState(); renderFrame(); }
+  function setPaused(paused: boolean): void { clock.setPaused(paused); syncUiState(); renderFrame(); }
+  function setTimeScale(scale: number): void { clock.setTimeScale(scale); syncUiState(); renderFrame(); }
+
+  function playStrike(): void {
+    mode = 'melee';
+    pools.combatFxPool.clear();
+    pools.floaterPool.clear();
+    choreographer.setHolsterWeapon(resolveHolsterWeapon(weaponId));
+    choreographer.playMeleeAction({
+      weaponId,
+      verdict,
+      damageType,
+      forceDodge,
+      forceLethal,
+      targetHp: forceLethal ? 45 : 180,
+      targetMaxHp: 180,
+    });
+    syncUiState();
     renderFrame();
   }
 
-  function runPoseChain(): void {
-    cancelChainTasks();
-    if (clock.isPaused()) clock.setPaused(false);
-    setPose('windup', 70);
-    scheduledChainTaskIds.push(
-      clock.scheduleSim(240, () => setPose('strike', 65), { scopeToPhase: false }),
-      clock.scheduleSim(480, () => setPose('flinch', 65), { scopeToPhase: false }),
-      clock.scheduleSim(720, () => setPose('idle', 75), { scopeToPhase: false }),
-    );
-    syncButtonStates();
+  function playVictoryFlourish(): void {
+    mode = 'melee';
+    pools.combatFxPool.clear();
+    pools.floaterPool.clear();
+    choreographer.playVictoryFlourish();
+    syncUiState();
+    renderFrame();
   }
 
-  function setPaused(paused: boolean): void { clock.setPaused(paused); syncButtonStates(); renderFrame(); }
-  function setTimeScale(scale: number): void { clock.setTimeScale(scale); syncButtonStates(); renderFrame(); }
+  function swapEquip(targetWeaponId?: MeleeWeaponId): void {
+    mode = 'melee';
+    const next = targetWeaponId ?? resolvePairedWeapon(choreographer.getAttackerWeapon());
+    choreographer.playEquipSwap(next, showHolster);
+    syncUiState();
+    renderFrame();
+  }
+
+  function resetBench(): void {
+    pools.combatFxPool.clear();
+    pools.floaterPool.clear();
+    choreographer.resetCombatState();
+    syncUiState();
+    renderFrame();
+  }
 
   function stepManualMs(deltaMs: number): void {
     const safeDelta = Math.max(0, deltaMs);
@@ -384,113 +411,177 @@ export function mountDevLab(root: HTMLElement): DevLabController {
     if (prevPaused) clock.setPaused(false);
     clock.setTimeScale(1);
 
+    manualNowMs += 16;
+    clock.step(manualNowMs);
     let remaining = safeDelta;
-    let fakeNow = (clock.getDisplayTimeMs() || 1000) + 16;
-    clock.step(fakeNow);
     while (remaining > 0) {
-      const chunk = Math.min(40, remaining);
-      fakeNow += chunk;
-      const tick = clock.step(fakeNow);
-      stepSimulation(tick.simDtMs, tick.simTimeMs);
+      const chunk = Math.min(10, remaining);
+      manualNowMs += chunk;
+      const tick = clock.step(manualNowMs);
+      spawnAmbientIfDue(tick.simDtMs);
+      if (mode === 'melee') choreographer.step(tick);
+      else for (const id of SKELETON_ARCHETYPE_IDS) lineupRigs[id].step(tick.simDtMs, tick.simTimeMs);
       remaining -= chunk;
     }
 
     clock.setTimeScale(prevScale);
     if (prevPaused) clock.setPaused(true);
-    syncButtonStates();
+    syncUiState();
     renderFrame();
   }
 
-  function scrubIdleFrame(frameIndex: number): void {
-    const clampedFrame = ((Math.floor(frameIndex) % IDLE_FRAME_COUNT) + IDLE_FRAME_COUNT) % IDLE_FRAME_COUNT;
+  function scrubActionMs(targetActionMs: number): void {
+    const safeTarget = Math.max(0, targetActionMs);
     clock.setPaused(true);
-    const targetTimeMs = clampedFrame * IDLE_FRAME_DURATION_MS + 1;
-    for (const id of SKELETON_ARCHETYPE_IDS) rigs[id].scrubToTime(targetTimeMs);
-    scrubInput.value = String(clampedFrame);
-    scrubText.textContent = `SCRUB F${clampedFrame}`;
-    syncButtonStates();
-    renderFrame();
-  }
+    playStrike();
 
-  function setViewportMode(mode: ViewportScaleMode): void { viewportMode = mode; syncButtonStates(); renderFrame(); }
-  function setBufferView(view: BufferDebugView): void { compositor.setDebugView(view); syncButtonStates(); renderFrame(); }
+    const script = choreographer.getSnapshot().activeScript;
+    const total = script ? getActionTotalDurationMs(script) : 1400;
+    const clampedTarget = Math.min(total + 1250, safeTarget);
 
-  function setBiomeIndex(index: number): void {
-    biomeIndex = ((index % BIOMES.length) + BIOMES.length) % BIOMES.length;
-    const biome = BIOMES[biomeIndex];
-    if (biome) {
-      for (const id of SKELETON_ARCHETYPE_IDS) rigs[id].setFloorY(biome.floorY);
+    const prevScale = clock.getTimeScale();
+    clock.setPaused(false);
+    clock.setTimeScale(1);
+    manualNowMs += 16;
+    clock.step(manualNowMs);
+
+    let simAccum = 0;
+    let safetySteps = 0;
+    while (simAccum < clampedTarget && safetySteps < 1400) {
+      safetySteps += 1;
+      const stepChunk = Math.min(10, Math.max(2, clampedTarget - simAccum));
+      manualNowMs += stepChunk;
+      const tick = clock.step(manualNowMs);
+      choreographer.step(tick);
+      simAccum += tick.simDtMs;
     }
-    syncButtonStates();
+
+    clock.setTimeScale(prevScale);
+    clock.setPaused(true);
+    const pct = total > 0 ? Math.min(100, snapPx((clampedTarget / total) * 100)) : 0;
+    ui.scrubInput.value = String(pct);
+    ui.scrubLabel.textContent = `SCRUB ${pct}%`;
+    syncUiState();
     renderFrame();
   }
 
-  function triggerPoolBurst(): void {
-    emitDevLabPoolBurst(pools, activeRigList(), facing, rng);
-    renderFrame();
-  }
+  const handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    ) {
+      return;
+    }
 
-  function clearPools(): void { pools.clearAll(); renderFrame(); }
+    const code = e.code;
+    if (code === 'Digit1') { setWeapon('sword'); return; }
+    if (code === 'Digit2') { setWeapon('axe_2h'); return; }
+    if (code === 'Digit3') { setWeapon('greatsword'); return; }
+    if (code === 'Digit4') { setWeapon('spear'); return; }
+    if (code === 'Digit5') { setWeapon('gauntlets'); return; }
+    if (code === 'KeyQ') { setVerdict('Normal', true); return; }
+    if (code === 'KeyW') { setVerdict('Crit', true); return; }
+    if (code === 'KeyE') { setVerdict('Graze', true); return; }
+    if (code === 'KeyR') { setVerdict('Whiff', true); return; }
+    if (code === 'KeyT') { setVerdict('Backlash', true); return; }
+    if (code === 'KeyD') { setForceDodge(!forceDodge); return; }
+    if (code === 'KeyL') { setForceLethal(!forceLethal); return; }
+    if (code === 'KeyV') { playVictoryFlourish(); return; }
+    if (code === 'KeyX') { swapEquip(); return; }
+    if (code === 'KeyH') { setShowHolster(!showHolster); return; }
+    if (code === 'Space') { e.preventDefault(); setPaused(!clock.isPaused()); return; }
+    if (code === 'KeyS') { toggleSlowMo(); return; }
+    if (code === 'Period') { setPaused(true); stepManualMs(16); return; }
+    if (code === 'KeyP') { setLanePreset(lanePreset === 'portrait' ? 'desktop' : 'portrait'); return; }
+    if (code === 'KeyF') { setRailHidden(!railHidden); }
+  };
 
   const handleResize = (): void => renderFrame();
   window.addEventListener('resize', handleResize);
+  window.addEventListener('keydown', handleKeyDown);
+  const resizeObserver =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => renderFrame())
+      : null;
+  resizeObserver?.observe(ui.stageWrap);
 
   const driver = new ClockDriver(clock, {
     onTick: (tick) => {
-      if (!tick.isPaused && tick.simDtMs > 0) stepSimulation(tick.simDtMs, tick.simTimeMs);
+      if (!tick.isPaused) {
+        spawnAmbientIfDue(tick.simDtMs);
+        if (mode === 'melee') {
+          choreographer.step(tick);
+        } else if (tick.simDtMs > 0) {
+          pools.stepAll(tick.simDtMs);
+          for (const id of SKELETON_ARCHETYPE_IDS) lineupRigs[id].step(tick.simDtMs, tick.simTimeMs);
+        }
+      }
       renderFrame();
     },
   });
 
-  syncRigPositions();
-  syncButtonStates();
+  syncUiState();
   driver.start();
   renderFrame();
 
   const controller: DevLabController = {
-    setSelection,
-    setFacing,
+    setBenchMode,
+    setWeapon,
+    setVerdict,
+    setTargetArchetype,
+    setAttackerArchetype,
+    setDamageType,
+    setForceDodge,
+    setForceLethal,
+    setShowHolster,
+    setLanePreset,
+    setRailHidden,
     setGizmos,
-    setPose,
-    runPoseChain,
+    setBiomeIndex,
+    setBufferView,
     setPaused,
     setTimeScale,
+    playStrike,
+    playVictoryFlourish,
+    swapEquip,
+    resetBench,
     stepManualMs,
-    scrubIdleFrame,
-    setViewportMode,
-    setBufferView,
-    setBiomeIndex,
-    triggerPoolBurst,
-    clearPools,
+    scrubActionMs,
     renderNow: renderFrame,
     getSnapshot(): DevLabSnapshot {
-      const lead = activeRigList()[0] ?? rigs.Humanoid;
-      const stats = pools.getTelemetry();
       const biome = BIOMES[biomeIndex] ?? BIOMES[0];
       return {
-        selection,
-        facing,
+        mode,
+        weaponId,
+        verdict,
+        targetArchetype,
+        attackerArchetype,
+        damageType,
+        forceDodge,
+        forceLethal,
+        showHolster,
+        lanePreset,
+        railHidden,
         showGizmos,
-        poseId: lead.getPoseId(),
-        blendAlpha: lead.getBlendAlpha(),
-        idleFrame: lead.getSolvedFrame().idleFrameIndex,
         simTimeMs: clock.getSimTimeMs(),
         timeScale: clock.getTimeScale(),
         paused: clock.isPaused(),
-        viewportMode,
+        viewportMode: compositor.getLastLayout().mode,
         bufferView: compositor.getDebugView(),
         biomeId: biome ? biome.id : 'overworld_prison_cells',
         litPixels: compositor.countLitPixels(),
         lightAlpha: compositor.getLightAlpha(),
-        ambientActive: stats.ambient.activeCount,
-        combatFxActive: stats.combatFx.activeCount,
-        floaterActive: stats.floater.activeCount,
+        battle: choreographer.getSnapshot(),
       };
     },
-    getCanvas: () => arenaCanvas,
+    getCanvas: () => ui.canvas,
     dispose(): void {
-      cancelChainTasks();
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('keydown', handleKeyDown);
+      resizeObserver?.disconnect();
       driver.dispose();
     },
   };

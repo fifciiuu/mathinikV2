@@ -6,9 +6,9 @@ import type {
 
 const STANDARD_ARM_CLAMPS: AnatomicalClampSpec = {
   frontShoulder: { minRad: -0.82, maxRad: 1.98 },
-  frontElbowFlex: { minRad: 0.18, maxRad: 1.92 },
+  frontElbowFlex: { minRad: 0.05, maxRad: 1.92 },
   backShoulder: { minRad: 0.2, maxRad: 2.12 },
-  backElbowFlex: { minRad: 0.22, maxRad: 1.88 },
+  backElbowFlex: { minRad: 0.05, maxRad: 2.38 },
   torsoLean: { minRad: -0.34, maxRad: 0.42 },
   headNod: { minRad: -0.32, maxRad: 0.36 },
   headClearancePx: 5.5,
@@ -54,9 +54,9 @@ export const ARCHETYPE_SPECS: Readonly<Record<SkeletonArchetypeId, ArchetypeProp
     palette: {
       primaryArmor: { lit: '#99a6bd', mid: '#636e85', dark: '#3d4457', deep: '#232634' },
       secondaryCloth: { lit: '#d93b48', mid: '#99222f', dark: '#5e131d', deep: '#360910' },
-      trimMetal: { lit: '#f2c14e', mid: '#c2902d', dark: '#7d5918', deep: '#47300a' },
+      trimMetal: { lit: '#c2cbd9', mid: '#848fa3', dark: '#4f5769', deep: '#2b303d' },
       underSuit: { lit: '#47405c', mid: '#2e293d', dark: '#1d1929', deep: '#120f1a' },
-      eyeGlowHex: '#f2c14e',
+      eyeGlowHex: '#d8e0ee',
       coreGlowHex: null,
     },
   },
@@ -99,7 +99,7 @@ export const ARCHETYPE_SPECS: Readonly<Record<SkeletonArchetypeId, ArchetypeProp
     palette: {
       primaryArmor: { lit: '#7d8699', mid: '#505769', dark: '#313645', deep: '#1d202b' },
       secondaryCloth: { lit: '#a82835', mid: '#731923', dark: '#470e15', deep: '#29070b' },
-      trimMetal: { lit: '#d9a441', mid: '#996d20', dark: '#614311', deep: '#382507' },
+      trimMetal: { lit: '#a4aebf', mid: '#6e778a', dark: '#434959', deep: '#242833' },
       underSuit: { lit: '#595063', mid: '#3b3442', dark: '#25202b', deep: '#16131a' },
       eyeGlowHex: '#d93b48',
       coreGlowHex: null,

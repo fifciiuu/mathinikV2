@@ -20,6 +20,7 @@ export const BATTLE_FSM_STATES = [
   'VERDICT_HOLD',
   'ACTION_CINEMATIC',
   'DEATH_COLLAPSE',
+  'VICTORY_FLOURISH',
   'REWARD_MODAL',
   'STAIRS',
   'OUTRO',
@@ -414,8 +415,9 @@ export type CombatCommand =
   | { readonly type: 'COMPLETE_VERDICT_HOLD' }
   | { readonly type: 'COMMIT_HIT_GATE'; readonly hitIndex: number }
   | { readonly type: 'COMPLETE_ACTION_CINEMATIC' }
+  | { readonly type: 'COMPLETE_DEATH_COLLAPSE' }
   | {
-      readonly type: 'COMPLETE_DEATH_COLLAPSE';
+      readonly type: 'COMPLETE_VICTORY_FLOURISH';
       readonly directVictoryOutro?: boolean | undefined;
     }
   | {
@@ -429,6 +431,8 @@ export type CombatCommand =
       readonly nextEnemy?: Combatant | undefined;
       readonly concludeRun?: boolean | undefined;
     };
+
+export type CombatAction = CombatCommand;
 
 export type CombatEvent =
   | {

@@ -35,6 +35,11 @@ interface CompiledRamps {
   readonly seamAbgr: number;
   readonly rimAbgr: number;
   readonly eyeAbgr: number;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly hitFlashAbgr: number;
+  readonly ghostAbgr: number;
+  readonly ghostAlpha: number;
 }
 
 function compileRamp(r: MaterialRamp): readonly [number, number, number, number] {
@@ -236,7 +241,16 @@ function flushScratchLayer(
       color = compiled.seamAbgr;
     }
 
-    compositor.putPixel(frame.rootX + lx * frame.facing, frame.floorY + ly, color);
+    const wx = frame.rootX + lx * frame.facing + compiled.offsetX;
+    const wy = frame.floorY + ly + compiled.offsetY;
+
+    if (compiled.ghostAbgr !== 0) {
+      compositor.ditherPixel(wx, wy, compiled.ghostAbgr, compiled.ghostAlpha);
+      continue;
+    }
+
+    const finalColor = compiled.hitFlashAbgr !== 0 ? compiled.hitFlashAbgr : color;
+    compositor.putPixel(wx, wy, finalColor);
 
     const neighbors: readonly (readonly [number, number, number])[] = [
       [idx - 1, lx - 1, ly],
@@ -249,7 +263,11 @@ function flushScratchLayer(
       if (!entry) continue;
       const [nIdx, nlx, nly] = entry;
       if (nly <= 0 && (scratchSubPart[nIdx] ?? 0) === 0) {
-        compositor.putPixel(frame.rootX + nlx * frame.facing, frame.floorY + nly, compiled.inkAbgr);
+        compositor.putPixel(
+          frame.rootX + nlx * frame.facing + compiled.offsetX,
+          frame.floorY + nly + compiled.offsetY,
+          compiled.inkAbgr,
+        );
       }
     }
   }
@@ -299,15 +317,23 @@ function rasterizeLeg(frame: SolvedSkeletonFrame, leg: SolvedLegChain, subPartBa
   drawCapsule(leg.hipX, leg.hipY, leg.kneeX, leg.kneeY, spec.thighRadiusPx, spec.thighRadiusPx * 0.84, subPartBase, 3, 0.25, dim);
   drawDisc(leg.kneeX + 0.4, leg.kneeY, spec.shinRadiusPx * 0.95, spec.shinRadiusPx * 0.95, subPartBase + 1, 2, dim);
   drawCapsule(leg.kneeX, leg.kneeY, leg.ankleX, leg.ankleY, spec.shinRadiusPx, spec.shinRadiusPx * 0.84, subPartBase + 1, 0, 0.2, dim);
-  drawBoxLocal(leg.ankleX - spec.shinRadiusPx * 0.95, -3.5, spec.shinRadiusPx * 1.7, 3.5, subPartBase + 1, 0, dim);
-  drawBoxLocal(leg.ankleX + spec.shinRadiusPx * 0.35, -2.2, spec.shinRadiusPx * 1.45, 2.2, subPartBase + 1, 2, dim);
+  const footTopY = leg.ankleY - 1.5;
+  drawBoxLocal(leg.ankleX - spec.shinRadiusPx * 0.95, footTopY, spec.shinRadiusPx * 1.7, 3.5, subPartBase + 1, 0, dim);
+  drawBoxLocal(leg.ankleX + spec.shinRadiusPx * 0.35, footTopY + 1.3, spec.shinRadiusPx * 1.45, 2.2, subPartBase + 1, 2, dim);
 }
 
-function rasterizeTorsoGroup(frame: SolvedSkeletonFrame, compiled: CompiledRamps): void {
-  const spec = frame.archetype;
-  const id = spec.id;
+function rasterizeBackCape(frame: SolvedSkeletonFrame): void {
+  const id = frame.archetype.id;
   const capeR = id === 'ColossalPinnacle' ? 4.4 : id === 'FloatingCaster' ? 2.8 : 2.1;
   drawClothStrip(frame.backClothLocal, capeR, Math.max(1.1, capeR * 0.55), 1, 1, 1);
+}
+
+function rasterizeTorsoGroup(frame: SolvedSkeletonFrame, compiled: CompiledRamps, skipBackCape: boolean): void {
+  const spec = frame.archetype;
+  const id = spec.id;
+  if (!skipBackCape) {
+    rasterizeBackCape(frame);
+  }
 
   if (spec.isFloating) {
     const hemY = frame.pelvisLocalY + 13.5;
@@ -424,14 +450,9 @@ function rasterizeHeadGroup(frame: SolvedSkeletonFrame, compiled: CompiledRamps)
   }
 }
 
-export function renderSolvedSkeleton(
-  compositor: DualBufferCompositor,
-  frame: SolvedSkeletonFrame,
-  options: SkeletonRenderOptions,
-): void {
-  const spec = frame.archetype;
-  const pal = spec.palette;
-  const compiled: CompiledRamps = {
+function buildCompiledRamps(frame: SolvedSkeletonFrame, options: SkeletonRenderOptions): CompiledRamps {
+  const pal = frame.archetype.palette;
+  return {
     ramps: [
       compileRamp(pal.primaryArmor),
       compileRamp(pal.secondaryCloth),
@@ -442,13 +463,61 @@ export function renderSolvedSkeleton(
     seamAbgr: hexToAbgr('#12101c'),
     rimAbgr: hexToAbgr(options.biomeRimHex),
     eyeAbgr: hexToAbgr(pal.eyeGlowHex),
+    offsetX: options.offsetX ?? 0,
+    offsetY: options.offsetY ?? 0,
+    hitFlashAbgr: options.hitFlashHex ? hexToAbgr(options.hitFlashHex) : 0,
+    ghostAbgr: options.ghostTintHex ? hexToAbgr(options.ghostTintHex) : 0,
+    ghostAlpha: options.ghostAlpha ?? 0.5,
   };
+}
 
+export function renderSkeletonContactShadow(
+  compositor: DualBufferCompositor,
+  frame: SolvedSkeletonFrame,
+  options?: { readonly offsetX?: number | undefined; readonly offsetY?: number | undefined; readonly shadowScale?: number | undefined },
+): void {
+  const spec = frame.archetype;
+  const inkAbgr = hexToAbgr(INK_CONTOUR_HEX);
   const hoverScale = spec.isFloating ? Math.max(0.75, 1 - frame.pose.hoverOffsetPx * 0.04) : 1;
-  const shadowRx = Math.max(4, snapPx(spec.shadowRxPx * hoverScale));
+  const liftScale = frame.airborneLiftPx > 0 ? Math.max(0.42, 1 - frame.airborneLiftPx / 95) : 1;
+  const collapseSpread = 1 + frame.collapseProgress * 0.35;
+  const scale = (options?.shadowScale ?? 1) * hoverScale * liftScale * collapseSpread;
+  const shadowRx = Math.max(4, snapPx(spec.shadowRxPx * scale));
   const shadowRy = Math.max(1, spec.shadowRyPx);
-  compositor.fillEllipse(frame.sockets.feet.x, frame.sockets.feet.y + 1, shadowRx + 2, shadowRy + 1, compiled.inkAbgr, 0.45);
-  compositor.fillEllipse(frame.sockets.feet.x, frame.sockets.feet.y, shadowRx, shadowRy, compiled.inkAbgr, 0.92);
+  const sx = frame.sockets.feet.x + (options?.offsetX ?? 0);
+  const sy = frame.sockets.feet.y + (options?.offsetY ?? 0);
+  compositor.fillEllipse(sx, sy + 1, shadowRx + 2, shadowRy + 1, inkAbgr, 0.45);
+  compositor.fillEllipse(sx, sy, shadowRx, shadowRy, inkAbgr, 0.92);
+}
+
+export function renderSkeletonBackCape(
+  compositor: DualBufferCompositor,
+  frame: SolvedSkeletonFrame,
+  options: SkeletonRenderOptions,
+): void {
+  const compiled = buildCompiledRamps(frame, options);
+  resetScratch();
+  rasterizeBackCape(frame);
+  flushScratchLayer(compositor, frame, compiled, true);
+}
+
+export function renderSolvedSkeleton(
+  compositor: DualBufferCompositor,
+  frame: SolvedSkeletonFrame,
+  options: SkeletonRenderOptions,
+): void {
+  const spec = frame.archetype;
+  const pal = spec.palette;
+  const compiled = buildCompiledRamps(frame, options);
+  const isGhost = compiled.ghostAbgr !== 0;
+
+  if (!options.skipContactShadow && !isGhost) {
+    renderSkeletonContactShadow(compositor, frame, {
+      offsetX: options.offsetX,
+      offsetY: options.offsetY,
+      shadowScale: options.shadowScale,
+    });
+  }
 
   resetScratch();
   rasterizeArm(frame, frame.backArmLocal, true);
@@ -459,7 +528,7 @@ export function renderSolvedSkeleton(
   options.callbacks?.onLayerDrawn?.('backWeapon');
 
   resetScratch();
-  rasterizeTorsoGroup(frame, compiled);
+  rasterizeTorsoGroup(frame, compiled, options.skipBackCape === true);
   flushScratchLayer(compositor, frame, compiled, true);
   options.callbacks?.onLayerDrawn?.('torso');
 
@@ -476,14 +545,16 @@ export function renderSolvedSkeleton(
   options.callbacks?.onDrawMainWeapon?.(compositor, frame.sockets);
   options.callbacks?.onLayerDrawn?.('mainWeapon');
 
-  if (options.emitCharacterGlow !== false && pal.coreGlowHex) {
+  if (!isGhost && options.emitCharacterGlow !== false && pal.coreGlowHex) {
+    const ox = compiled.offsetX;
+    const oy = compiled.offsetY;
     if (spec.id === 'FloatingCaster') {
-      compositor.drawQuantizedGlow(frame.sockets.muzzle.x, frame.sockets.muzzle.y, 9, pal.coreGlowHex, 0.52, 2);
+      compositor.drawQuantizedGlow(frame.sockets.muzzle.x + ox, frame.sockets.muzzle.y + oy, 9, pal.coreGlowHex, 0.52, 2);
     } else if (spec.id === 'ClockworkConstruct') {
-      compositor.drawQuantizedGlow(frame.sockets.torso.x + frame.facing * 2, frame.sockets.torso.y, 12, pal.coreGlowHex, 0.58, 3);
+      compositor.drawQuantizedGlow(frame.sockets.torso.x + frame.facing * 2 + ox, frame.sockets.torso.y + oy, 12, pal.coreGlowHex, 0.58, 3);
     } else if (spec.id === 'ColossalPinnacle') {
-      compositor.drawQuantizedGlow(frame.sockets.torso.x + frame.facing * 2, frame.sockets.torso.y - 2, 15, pal.coreGlowHex, 0.55, 3);
-      compositor.drawQuantizedGlow(frame.sockets.head.x, frame.sockets.head.y - 3, 13, pal.eyeGlowHex, 0.38, 2);
+      compositor.drawQuantizedGlow(frame.sockets.torso.x + frame.facing * 2 + ox, frame.sockets.torso.y - 2 + oy, 15, pal.coreGlowHex, 0.55, 3);
+      compositor.drawQuantizedGlow(frame.sockets.head.x + ox, frame.sockets.head.y - 3 + oy, 13, pal.eyeGlowHex, 0.38, 2);
     }
   }
 }

@@ -326,6 +326,9 @@ function simulateRunForClass(classDef, seed, telemetry) {
         case 'DEATH_COLLAPSE':
           state = dispatch(state, { type: 'COMPLETE_DEATH_COLLAPSE' }).nextState;
           break;
+        case 'VICTORY_FLOURISH':
+          state = dispatch(state, { type: 'COMPLETE_VICTORY_FLOURISH' }).nextState;
+          break;
         default:
           safetySteps = 2400;
           break;

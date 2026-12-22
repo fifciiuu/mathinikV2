@@ -1,4 +1,5 @@
 import { FLOOR_Y } from './compositor.ts';
+import { solveTwoBoneIK } from './ik_solver.ts';
 import { ARCHETYPE_SPECS } from './skeleton_specs.ts';
 import {
   type ArchetypeProportions,
@@ -8,6 +9,7 @@ import {
   IDLE_FRAME_DURATION_MS,
   type JointPose,
   type SkeletonArchetypeId,
+  type SkeletonIKOverride,
   type SkeletonPoseId,
   type SkeletonSockets,
   type SolvedLegChain,
@@ -338,38 +340,101 @@ export function solveSkeletonFrame(
   floorY: number = FLOOR_Y,
   facing: FacingDirection = 1,
   simTimeMs = 0,
+  airborneLiftPx = 0,
+  collapseProgress = 0,
+  ikOverride: SkeletonIKOverride | null = null,
 ): SolvedSkeletonFrame {
   const spec = ARCHETYPE_SPECS[archetypeId];
   const clamped = clampJointPose(pose, spec);
   const idleFrameIndex = get12FpsFrameIndex(simTimeMs);
   const clothFrameIndex = get12FpsTickCounter(simTimeMs);
+  const lift = Math.max(0, Number.isFinite(airborneLiftPx) ? airborneLiftPx : 0);
+  const collapse = clampScalar(Number.isFinite(collapseProgress) ? collapseProgress : 0, 0, 1);
 
   const hoverY = spec.isFloating ? spec.hoverBasePx + clamped.hoverOffsetPx : 0;
-  const pelvisLocalX = clamped.rootOffsetX;
-  const pelvisLocalY = -spec.pelvisHeightPx + clamped.pelvisDropPx - hoverY;
-  const chestLocalX = pelvisLocalX + Math.sin(clamped.torsoLeanRad) * spec.torsoLengthPx;
-  const chestLocalY = pelvisLocalY - Math.cos(clamped.torsoLeanRad) * spec.torsoLengthPx;
-  const neckLocalX = chestLocalX + Math.sin(clamped.torsoLeanRad * 0.6) * spec.neckLengthPx;
-  const neckLocalY = chestLocalY - Math.cos(clamped.torsoLeanRad * 0.6) * spec.neckLengthPx;
+  const collapseDrop = collapse * Math.max(0, spec.pelvisHeightPx - 4.5 + hoverY);
+  const collapseLean = clamped.torsoLeanRad + collapse * (1.18 - clamped.torsoLeanRad);
+  const collapseHead = clamped.headNodRad + collapse * (0.48 - clamped.headNodRad);
 
-  const headTilt = clamped.torsoLeanRad * 0.45 + clamped.headNodRad;
+  const pelvisLocalX = clamped.rootOffsetX - collapse * 3.5;
+  const pelvisLocalY = -spec.pelvisHeightPx + clamped.pelvisDropPx - hoverY - lift + collapseDrop;
+  const chestLocalX = pelvisLocalX + Math.sin(collapseLean) * spec.torsoLengthPx;
+  const chestLocalY = pelvisLocalY - Math.cos(collapseLean) * spec.torsoLengthPx;
+  const neckLocalX = chestLocalX + Math.sin(collapseLean * 0.65) * spec.neckLengthPx;
+  const neckLocalY = chestLocalY - Math.cos(collapseLean * 0.65) * spec.neckLengthPx;
+
+  const headTilt = collapseLean * 0.45 + collapseHead;
   const headLocalX = neckLocalX + Math.sin(headTilt) * (spec.headRyPx * 0.82);
   const headLocalY = neckLocalY - Math.cos(headTilt) * (spec.headRyPx * 0.82);
 
-  const frontShoulderX = chestLocalX + spec.shoulderRearOffsetX;
+  const frontShoulderX = chestLocalX + spec.shoulderRearOffsetX * (1 - collapse * 0.45);
   const frontShoulderY = chestLocalY + spec.shoulderOffsetY;
-  const backShoulderX = chestLocalX + spec.shoulderFrontOffsetX;
+  const backShoulderX = chestLocalX + spec.shoulderFrontOffsetX * (1 - collapse * 0.45);
   const backShoulderY = chestLocalY + spec.shoulderOffsetY;
 
-  const frontArmLocal = solveArmChain(frontShoulderX, frontShoulderY, spec.upperArmLengthPx, spec.foreArmLengthPx, clamped.frontShoulderRad, clamped.frontElbowFlexRad);
-  const backArmLocal = solveArmChain(backShoulderX, backShoulderY, spec.upperArmLengthPx, spec.foreArmLengthPx, clamped.backShoulderRad, clamped.backElbowFlexRad);
+  const frontSh = clamped.frontShoulderRad * (1 - collapse) + 0.35 * collapse;
+  const frontEl = clamped.frontElbowFlexRad * (1 - collapse) + 0.55 * collapse;
+  const backSh = clamped.backShoulderRad * (1 - collapse) + 0.92 * collapse;
+  const backEl = clamped.backElbowFlexRad * (1 - collapse) + 0.42 * collapse;
 
-  const ankleBaseY = spec.isFloating ? -hoverY - 2 : -2;
-  const frontLegLocal = solveLegChain(pelvisLocalX - spec.stanceSpreadPx * 0.56, pelvisLocalY + 1, clamped.frontFootOffsetX, ankleBaseY, spec.thighLengthPx, spec.shinLengthPx, 0.22);
-  const backLegLocal = solveLegChain(pelvisLocalX + spec.stanceSpreadPx * 0.46, pelvisLocalY + 1, clamped.backFootOffsetX, ankleBaseY, spec.thighLengthPx, spec.shinLengthPx, 0.85);
+  let frontArmLocal = solveArmChain(frontShoulderX, frontShoulderY, spec.upperArmLengthPx, spec.foreArmLengthPx, frontSh, frontEl);
+  let backArmLocal = solveArmChain(backShoulderX, backShoulderY, spec.upperArmLengthPx, spec.foreArmLengthPx, backSh, backEl);
 
-  const backClothLocal = solveClothChain(chestLocalX - spec.torsoHalfWidthTopPx * 0.72, chestLocalY + 1.5, spec.clothSegments, spec.clothSegmentLenPx, clothFrameIndex, clamped.clothSwayBias, -1.4);
-  const frontStoleLocal = solveClothChain(pelvisLocalX + 1.2, pelvisLocalY + 1.0, Math.max(3, spec.clothSegments - 1), spec.clothSegmentLenPx * 0.76, clothFrameIndex + 2, clamped.clothSwayBias * 0.65, 0.3);
+  if (ikOverride && collapse < 0.01) {
+    if (ikOverride.handMain) {
+      frontArmLocal = solveTwoBoneIK({
+        shoulderX: frontShoulderX,
+        shoulderY: frontShoulderY,
+        targetX: (ikOverride.handMain.worldX - rootX) * facing,
+        targetY: ikOverride.handMain.worldY - floorY,
+        upperLen: spec.upperArmLengthPx,
+        foreLen: spec.foreArmLengthPx,
+        options: {
+          allowOverheadReach: ikOverride.handMain.allowOverheadReach ?? true,
+          allowFullExtension: ikOverride.handMain.allowFullExtension ?? true,
+          isBackArm: false,
+        },
+      }).limb;
+    }
+    if (ikOverride.handOff) {
+      backArmLocal = solveTwoBoneIK({
+        shoulderX: backShoulderX,
+        shoulderY: backShoulderY,
+        targetX: (ikOverride.handOff.worldX - rootX) * facing,
+        targetY: ikOverride.handOff.worldY - floorY,
+        upperLen: spec.upperArmLengthPx,
+        foreLen: spec.foreArmLengthPx,
+        options: {
+          allowOverheadReach: ikOverride.handOff.allowOverheadReach ?? true,
+          allowFullExtension: ikOverride.handOff.allowFullExtension ?? true,
+          isBackArm: true,
+        },
+      }).limb;
+    }
+  }
+
+  const ankleBaseY = (spec.isFloating ? -hoverY - 2 : -2) - lift;
+  const frontLegLocal = solveLegChain(
+    pelvisLocalX - spec.stanceSpreadPx * 0.56,
+    pelvisLocalY + 1,
+    clamped.frontFootOffsetX - collapse * 3.5,
+    ankleBaseY,
+    spec.thighLengthPx,
+    spec.shinLengthPx,
+    0.22 + collapse * 0.72,
+  );
+  const backLegLocal = solveLegChain(
+    pelvisLocalX + spec.stanceSpreadPx * 0.46,
+    pelvisLocalY + 1,
+    clamped.backFootOffsetX - collapse * 2.0,
+    ankleBaseY,
+    spec.thighLengthPx,
+    spec.shinLengthPx,
+    0.85,
+  );
+
+  const backClothLocal = solveClothChain(chestLocalX - spec.torsoHalfWidthTopPx * 0.72, chestLocalY + 1.5, spec.clothSegments, spec.clothSegmentLenPx, clothFrameIndex, clamped.clothSwayBias * (1 - collapse * 0.8), -1.4 - collapse * 1.2);
+  const frontStoleLocal = solveClothChain(pelvisLocalX + 1.2, pelvisLocalY + 1.0, Math.max(3, spec.clothSegments - 1), spec.clothSegmentLenPx * 0.76, clothFrameIndex + 2, clamped.clothSwayBias * 0.65 * (1 - collapse * 0.8), 0.3);
 
   const toWorldX = (lx: number): number => rootX + lx * facing;
   const toWorldY = (ly: number): number => floorY + ly;
@@ -384,12 +449,12 @@ export function solveSkeletonFrame(
 
   const hurtboxCenterWorldX = toWorldX(torsoCenterLocalX);
   const hurtboxWidth = spec.hurtboxHalfWidthPx * 2;
-  const hurtboxHeight = Math.max(16, spec.hurtboxHeightPx - clamped.pelvisDropPx);
-  const hurtboxTopWorldY = floorY - hurtboxHeight - (spec.isFloating ? hoverY * 0.4 : 0);
+  const hurtboxHeight = Math.max(12, (spec.hurtboxHeightPx - clamped.pelvisDropPx) * (1 - collapse * 0.55));
+  const hurtboxTopWorldY = floorY - hurtboxHeight - lift - (spec.isFloating ? hoverY * 0.4 : 0);
 
   const sockets: SkeletonSockets = {
     head: { x: toWorldX(headLocalX), y: toWorldY(headLocalY), angleRad: toWorldScreenAngle(headTilt) },
-    torso: { x: toWorldX(torsoCenterLocalX), y: toWorldY(torsoCenterLocalY), angleRad: toWorldScreenAngle(clamped.torsoLeanRad) },
+    torso: { x: toWorldX(torsoCenterLocalX), y: toWorldY(torsoCenterLocalY), angleRad: toWorldScreenAngle(collapseLean) },
     shoulder_l: { x: toWorldX(backShoulderX), y: toWorldY(backShoulderY), angleRad: armDirAngle(backArmLocal.upperAngleRad) },
     shoulder_r: { x: toWorldX(frontShoulderX), y: toWorldY(frontShoulderY), angleRad: armDirAngle(frontArmLocal.upperAngleRad) },
     hand_main: { x: toWorldX(frontArmLocal.handX), y: toWorldY(frontArmLocal.handY), angleRad: armDirAngle(frontArmLocal.foreAngleRad) },
@@ -414,6 +479,8 @@ export function solveSkeletonFrame(
     facing,
     idleFrameIndex,
     clothFrameIndex,
+    airborneLiftPx: lift,
+    collapseProgress: collapse,
     pose: clamped,
     pelvisLocalX,
     pelvisLocalY,

@@ -195,6 +195,18 @@ export interface SolvedLegChain {
   readonly ankleY: number;
 }
 
+export interface ArmIKTarget {
+  readonly worldX: number;
+  readonly worldY: number;
+  readonly allowOverheadReach?: boolean | undefined;
+  readonly allowFullExtension?: boolean | undefined;
+}
+
+export interface SkeletonIKOverride {
+  readonly handMain?: ArmIKTarget | null | undefined;
+  readonly handOff?: ArmIKTarget | null | undefined;
+}
+
 export interface SolvedSkeletonFrame {
   readonly archetype: ArchetypeProportions;
   readonly rootX: number;
@@ -202,6 +214,8 @@ export interface SolvedSkeletonFrame {
   readonly facing: FacingDirection;
   readonly idleFrameIndex: number;
   readonly clothFrameIndex: number;
+  readonly airborneLiftPx: number;
+  readonly collapseProgress: number;
   readonly pose: JointPose;
   readonly pelvisLocalX: number;
   readonly pelvisLocalY: number;
@@ -234,4 +248,12 @@ export interface SkeletonRenderOptions {
   readonly biomeRimHex: string;
   readonly callbacks?: SkeletonRenderCallbacks | undefined;
   readonly emitCharacterGlow?: boolean | undefined;
+  readonly offsetX?: number | undefined;
+  readonly offsetY?: number | undefined;
+  readonly shadowScale?: number | undefined;
+  readonly hitFlashHex?: string | null | undefined;
+  readonly ghostTintHex?: string | null | undefined;
+  readonly ghostAlpha?: number | undefined;
+  readonly skipContactShadow?: boolean | undefined;
+  readonly skipBackCape?: boolean | undefined;
 }

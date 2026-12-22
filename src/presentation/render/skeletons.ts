@@ -22,6 +22,7 @@ import {
   MIN_STANDARD_BLEND_MS,
   POKE_POSE_BLEND_MS,
   type SkeletonArchetypeId,
+  type SkeletonIKOverride,
   type SkeletonPoseId,
   type SkeletonRenderOptions,
   type SkeletonSockets,
@@ -40,7 +41,11 @@ export {
   get12FpsTickCounter,
   solveSkeletonFrame,
 } from './skeleton_poses.ts';
-export { renderSolvedSkeleton } from './skeleton_painter.ts';
+export {
+  renderSkeletonBackCape,
+  renderSkeletonContactShadow,
+  renderSolvedSkeleton,
+} from './skeleton_painter.ts';
 
 export interface SkeletonRigConfig {
   readonly archetypeId: SkeletonArchetypeId;
@@ -58,6 +63,8 @@ export interface SetPoseOptions {
 export interface GizmoRenderOptions {
   readonly showLabels?: boolean | undefined;
   readonly showHurtbox?: boolean | undefined;
+  readonly offsetX?: number | undefined;
+  readonly offsetY?: number | undefined;
 }
 
 function resolveBlendDurationMs(
@@ -83,6 +90,10 @@ export class SkeletonRig {
   private facing: FacingDirection;
 
   private activePoseId: SkeletonPoseId;
+  private customTargetPose: JointPose | null = null;
+  private ikOverride: SkeletonIKOverride | null = null;
+  private airborneLiftPx = 0;
+  private collapseProgress = 0;
   private simTimeMs = 0;
   private blendFromPose: JointPose;
   private blendElapsedMs = DEFAULT_POSE_BLEND_MS;
@@ -174,11 +185,51 @@ export class SkeletonRig {
   }
 
   setPose(poseId: SkeletonPoseId, options?: SetPoseOptions): void {
+    this.customTargetPose = null;
     this.blendFromPose = this.currentJointPose;
     this.activePoseId = poseId;
     this.blendDurationMs = resolveBlendDurationMs(poseId, options);
     this.blendElapsedMs = this.blendDurationMs <= 0 ? 1 : 0;
     this.recomputeFrame();
+  }
+
+  setCustomPose(pose: JointPose | null, blendMs = DEFAULT_POSE_BLEND_MS): void {
+    this.blendFromPose = this.currentJointPose;
+    this.customTargetPose = pose;
+    this.blendDurationMs = Math.max(0, Number.isFinite(blendMs) ? blendMs : DEFAULT_POSE_BLEND_MS);
+    this.blendElapsedMs = this.blendDurationMs <= 0 ? 1 : 0;
+    this.recomputeFrame();
+  }
+
+  setIKOverride(override: SkeletonIKOverride | null): void {
+    this.ikOverride = override;
+    this.recomputeFrame();
+  }
+
+  getIKOverride(): SkeletonIKOverride | null {
+    return this.ikOverride;
+  }
+
+  setAirborneLiftPx(liftPx: number): void {
+    const next = Math.max(0, Number.isFinite(liftPx) ? liftPx : 0);
+    if (next === this.airborneLiftPx) return;
+    this.airborneLiftPx = next;
+    this.recomputeFrame();
+  }
+
+  getAirborneLiftPx(): number {
+    return this.airborneLiftPx;
+  }
+
+  setCollapseProgress(progress: number): void {
+    const next = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+    if (next === this.collapseProgress) return;
+    this.collapseProgress = next;
+    this.recomputeFrame();
+  }
+
+  getCollapseProgress(): number {
+    return this.collapseProgress;
   }
 
   triggerPoke(): void {
@@ -208,9 +259,10 @@ export class SkeletonRig {
     this.simTimeMs = Math.max(0, simTimeMs);
     const idleIdx = get12FpsFrameIndex(this.simTimeMs);
     const target =
-      this.activePoseId === 'idle'
+      this.customTargetPose ??
+      (this.activePoseId === 'idle'
         ? evaluateIdleFramePose(this.archetypeId, idleIdx)
-        : evaluateTargetPose(this.archetypeId, this.activePoseId, idleIdx);
+        : evaluateTargetPose(this.archetypeId, this.activePoseId, idleIdx));
     const alpha = this.getBlendAlpha();
     const spec = ARCHETYPE_SPECS[this.archetypeId];
     this.currentJointPose =
@@ -224,6 +276,9 @@ export class SkeletonRig {
       this.floorY,
       this.facing,
       this.simTimeMs,
+      this.airborneLiftPx,
+      this.collapseProgress,
+      this.ikOverride,
     );
     return this.cachedFrame;
   }
@@ -245,11 +300,13 @@ export class SkeletonRig {
   private recomputeFrame(): void {
     const spec = ARCHETYPE_SPECS[this.archetypeId];
     const idleIdx = get12FpsFrameIndex(this.simTimeMs);
-    const targetPose = evaluateTargetPose(
-      this.archetypeId,
-      this.activePoseId,
-      idleIdx,
-    );
+    const targetPose =
+      this.customTargetPose ??
+      evaluateTargetPose(
+        this.archetypeId,
+        this.activePoseId,
+        idleIdx,
+      );
     const alpha = this.getBlendAlpha();
     this.currentJointPose =
       alpha >= 1
@@ -262,6 +319,9 @@ export class SkeletonRig {
       this.floorY,
       this.facing,
       this.simTimeMs,
+      this.airborneLiftPx,
+      this.collapseProgress,
+      this.ikOverride,
     );
   }
 }
@@ -273,12 +333,14 @@ export function renderSkeletonGizmos(
 ): void {
   const showLabels = options?.showLabels ?? true;
   const showHurtbox = options?.showHurtbox ?? true;
+  const ox = snapPx(options?.offsetX ?? 0);
+  const oy = snapPx(options?.offsetY ?? 0);
   const ink = hexToAbgr(INK_CONTOUR_HEX);
 
   if (showHurtbox) {
     const hb = sockets.hurtbox;
     const violet = hexToAbgr('#b35cff');
-    compositor.strokeRect(hb.x, hb.y, hb.width, hb.height, violet);
+    compositor.strokeRect(hb.x + ox, hb.y + oy, hb.width, hb.height, violet);
   }
 
   const socketMarkers: readonly (readonly [string, SocketPoint, string, number])[] = [
@@ -297,16 +359,16 @@ export function renderSkeletonGizmos(
     const entry = socketMarkers[i];
     if (!entry) continue;
     const [tag, pt, colorHex, labelDy] = entry;
-    const sx = snapPx(pt.x);
-    const sy = snapPx(pt.y);
+    const sx = snapPx(pt.x + ox);
+    const sy = snapPx(pt.y + oy);
     const col = hexToAbgr(colorHex);
 
     compositor.fillRect(sx - 2, sy - 2, 5, 5, ink);
     compositor.drawLine(sx - 2, sy, sx + 2, sy, col);
     compositor.drawLine(sx, sy - 2, sx, sy + 2, col);
 
-    const tipX = pt.x + Math.cos(pt.angleRad) * 5;
-    const tipY = pt.y + Math.sin(pt.angleRad) * 5;
+    const tipX = pt.x + ox + Math.cos(pt.angleRad) * 5;
+    const tipY = pt.y + oy + Math.sin(pt.angleRad) * 5;
     compositor.drawLine(sx, sy, tipX, tipY, col);
 
     if (showLabels) {

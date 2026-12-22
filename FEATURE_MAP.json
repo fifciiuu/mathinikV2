@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Mathinik v2",
-  "specVersion": "v2.4",
+  "specVersion": "v2.5",
   "entry": "src/main.ts",
   "baseStylesheet": "src/style.css",
   "routes": {
@@ -52,8 +52,8 @@
       "router": "src/main.ts",
       "queryFlag": "?lab=1",
       "hash": "#devlab",
-      "status": "implemented_pass_2a",
-      "description": "Full-screen developer animation, VFX, and combat bench executing 100% live combat modules."
+      "status": "implemented_pass_2b_0c",
+      "description": "Full-screen developer animation, VFX, and combat bench executing 100% live combat modules (Pass 2B-0c adaptive-wide 480–640x270 cosmetic overscan with locked 480-centered combat anchors, zero backdrop strobe, 15-state VICTORY_FLOURISH FSM precedent & WeaponClipRegistry seam)."
     }
   },
   "queryFlags": {
@@ -147,7 +147,7 @@
         "tests/covenants_runtime.test.ts",
         "tests/lone_sigils_runtime.test.ts"
       ],
-      "status": "implemented_pass_1e_2"
+      "status": "implemented_pass_2b_0b"
     },
     "progression": {
       "entry": "src/core/progression/sigil_draft.ts",
@@ -179,28 +179,39 @@
       "entry": "src/presentation/render/compositor.ts",
       "modules": [
         "src/presentation/render/pixel_font.ts",
+        "src/presentation/render/viewport_layout.ts",
         "src/presentation/render/compositor.ts",
         "src/presentation/render/skeleton_types.ts",
         "src/presentation/render/skeleton_specs.ts",
+        "src/presentation/render/ik_solver.ts",
+        "src/presentation/render/anim_clip.ts",
+        "src/presentation/render/clips/clip_registry.ts",
         "src/presentation/render/skeleton_poses.ts",
         "src/presentation/render/skeleton_painter.ts",
         "src/presentation/render/skeletons.ts",
+        "src/presentation/render/reaction_poses.ts",
+        "src/presentation/render/melee_poses.ts",
+        "src/presentation/render/weapon_states.ts",
+        "src/presentation/render/slash_fx.ts",
+        "src/presentation/render/weapon_renderer.ts",
         "src/presentation/render/pools.ts",
         "src/dev/dev_lab_stage.ts",
+        "src/dev/dev_lab_ui.ts",
         "src/dev/dev_lab.ts"
       ],
       "plannedModules": [
-        "src/presentation/render/weapon_renderer.ts",
         "src/presentation/render/portrait_cache.ts",
         "src/presentation/render/biome_renderer.ts"
       ],
       "tests": [
         "tests/compositor.test.ts",
         "tests/pools.test.ts",
-        "tests/skeletons.test.ts"
+        "tests/skeletons.test.ts",
+        "tests/melee_choreography.test.ts",
+        "tests/combat_plumbing.test.ts"
       ],
-      "status": "implemented_pass_2a",
-      "description": "Dual-buffer 480x270 pixel compositor (colorBuf + <=0.72 lightBuf), snapPx(), 3 priority-tiered pools, 5 articulated dark-fantasy skeletons, and live #devlab bench."
+      "status": "implemented_pass_2b_0c",
+      "description": "Dual-buffer 480–640x270 pixel compositor with adaptive-wide cosmetic corridor overscan, canonical 480-centered projection, snapPx(), bold 5x7/8x11 floaters, 3 priority pools, 5 articulated skeletons, 2-bone analytical IK & weapon grip rails, WeaponAnimClip & WeaponClipRegistry seam, unified BattleCamera (zero backdrop strobe), and #devlab right-side keybind rail."
     },
     "vfx": {
       "entry": "src/presentation/vfx/pixelfx_bridge.ts",
@@ -214,10 +225,19 @@
     "battlePresentation": {
       "entry": "src/presentation/battle/choreographer.ts",
       "modules": [
+        "src/presentation/battle/battle_types.ts",
+        "src/presentation/battle/camera.ts",
+        "src/presentation/battle/dodge_death.ts",
+        "src/presentation/battle/choreographer_fx.ts",
+        "src/presentation/battle/equip_and_arcs.ts",
         "src/presentation/battle/choreographer.ts",
         "src/presentation/battle/battle_renderer.ts"
       ],
-      "status": "planned_pass_2b"
+      "tests": [
+        "tests/melee_choreography.test.ts",
+        "tests/combat_plumbing.test.ts"
+      ],
+      "status": "implemented_pass_2b_0c"
     },
     "audio": {
       "entry": "src/presentation/audio/audio_director.ts",

@@ -4,6 +4,7 @@ import {
   hexToAbgr,
   snapPx,
 } from './compositor.ts';
+import type { PixelFontVariant } from './pixel_font.ts';
 
 export const AMBIENT_POOL_CAPACITY = 128;
 export const COMBAT_FX_POOL_CAPACITY = 384;
@@ -108,10 +109,19 @@ export interface CombatFxSpawnInput {
 export interface FloaterItem extends PooledSlotBase {
   x: number;
   y: number;
+  vx: number;
   vy: number;
+  gravityPxPerSec2: number;
+  apexHangMs: number;
+  apexHangRemainingMs: number;
+  hasApexHung: boolean;
   text: string;
   colorHex: string;
   outlineHex: string;
+  dropShadowHex: string | null;
+  topHighlightHex: string | null;
+  variant: PixelFontVariant;
+  critGlint: boolean;
   scale: number;
 }
 
@@ -120,10 +130,17 @@ export interface FloaterSpawnInput {
   readonly maxLifeMs: number;
   readonly x: number;
   readonly y: number;
+  readonly vx?: number | undefined;
   readonly vy?: number | undefined;
+  readonly gravityPxPerSec2?: number | undefined;
+  readonly apexHangMs?: number | undefined;
   readonly text: string;
   readonly colorHex: string;
   readonly outlineHex?: string | undefined;
+  readonly dropShadowHex?: string | null | undefined;
+  readonly topHighlightHex?: string | null | undefined;
+  readonly variant?: PixelFontVariant | undefined;
+  readonly critGlint?: boolean | undefined;
   readonly scale?: number | undefined;
 }
 
@@ -423,34 +440,64 @@ export function createRenderPools(): RenderPools {
     FLOATER_POOL_CAPACITY,
     (slotIndex) => ({
       slotIndex, active: false, priority: POOL_PRIORITY.NORMAL, spawnSeq: 0, ageMs: 0, maxLifeMs: 650,
-      x: 0, y: 0, vy: -18, text: '', colorHex: '#e9e2d0', outlineHex: INK_CONTOUR_HEX, scale: 1,
+      x: 0, y: 0, vx: 0, vy: -18, gravityPxPerSec2: 0, apexHangMs: 0, apexHangRemainingMs: 0, hasApexHung: false,
+      text: '', colorHex: '#e9e2d0', outlineHex: INK_CONTOUR_HEX, dropShadowHex: INK_CONTOUR_HEX,
+      topHighlightHex: null, variant: 'bold_5x7', critGlint: false, scale: 1,
     }),
     (slot, input) => {
       slot.x = input.x;
       slot.y = input.y;
+      slot.vx = input.vx ?? 0;
       slot.vy = input.vy ?? -18;
+      slot.gravityPxPerSec2 = input.gravityPxPerSec2 ?? 0;
+      slot.apexHangMs = input.apexHangMs ?? 0;
+      slot.apexHangRemainingMs = 0;
+      slot.hasApexHung = false;
       slot.text = input.text;
       slot.colorHex = input.colorHex;
       slot.outlineHex = input.outlineHex ?? INK_CONTOUR_HEX;
+      slot.dropShadowHex = input.dropShadowHex !== undefined ? input.dropShadowHex : INK_CONTOUR_HEX;
+      slot.topHighlightHex = input.topHighlightHex ?? null;
+      slot.variant = input.variant ?? 'bold_5x7';
+      slot.critGlint = input.critGlint === true;
       slot.scale = Math.max(1, snapPx(input.scale ?? 1));
     },
     (slot, dtMs) => {
       const dtSec = dtMs * 0.001;
-      slot.y += slot.vy * dtSec;
-      slot.vy *= Math.max(0, 1 - 2.2 * dtSec);
+      if (slot.gravityPxPerSec2 > 0) {
+        if (!slot.hasApexHung && slot.apexHangMs > 0 && slot.vy >= -16) {
+          slot.hasApexHung = true;
+          slot.apexHangRemainingMs = slot.apexHangMs;
+          slot.vy = 0;
+        }
+        if (slot.apexHangRemainingMs > 0) {
+          slot.apexHangRemainingMs = Math.max(0, slot.apexHangRemainingMs - dtMs);
+          slot.vx *= Math.max(0, 1 - 6 * dtSec);
+          slot.x += slot.vx * dtSec;
+        } else {
+          slot.vy += slot.gravityPxPerSec2 * dtSec;
+          slot.x += slot.vx * dtSec;
+          slot.y += slot.vy * dtSec;
+        }
+      } else {
+        slot.x += slot.vx * dtSec;
+        slot.y += slot.vy * dtSec;
+        slot.vy *= Math.max(0, 1 - 2.6 * dtSec);
+        slot.vx *= Math.max(0, 1 - 2.6 * dtSec);
+      }
     },
-    (slot) => { slot.text = ''; },
+    (slot) => { slot.text = ''; slot.critGlint = false; slot.topHighlightHex = null; },
   );
 
-  function drawCombatFxSlot(compositor: DualBufferCompositor, fx: CombatFxParticle): void {
+  function drawCombatFxSlot(compositor: DualBufferCompositor, fx: CombatFxParticle, ox: number): void {
     const progress = fx.maxLifeMs > 0 ? fx.ageMs / fx.maxLifeMs : 1;
     const fade = Math.max(0, 1 - progress);
     const abgr = hexToAbgr(fx.colorHex);
-    const sx = snapPx(fx.x);
+    const sx = snapPx(fx.x + ox);
     const sy = snapPx(fx.y);
 
     if (fx.shape === 'spark_line') {
-      compositor.drawLine(fx.prevX, fx.prevY, fx.x, fx.y, abgr);
+      compositor.drawLine(fx.prevX + ox, fx.prevY, fx.x + ox, fx.y, abgr);
     } else if (fx.shape === 'ring') {
       const radius = Math.max(1, snapPx(fx.sizePx * (0.45 + progress * 0.85)));
       compositor.fillEllipse(sx, sy, radius, radius, abgr, fade * 0.7);
@@ -464,7 +511,7 @@ export function createRenderPools(): RenderPools {
     }
 
     if (fx.lightColorHex && fx.lightRadiusPx > 0 && fx.lightIntensity > 0) {
-      compositor.drawQuantizedGlow(fx.x, fx.y, fx.lightRadiusPx, fx.lightColorHex, fx.lightIntensity * fade, fx.glowBands);
+      compositor.drawQuantizedGlow(fx.x + ox, fx.y, fx.lightRadiusPx, fx.lightColorHex, fx.lightIntensity * fade, fx.glowBands);
     }
   }
 
@@ -491,27 +538,34 @@ export function createRenderPools(): RenderPools {
       floater: floaterPool.getTelemetry(),
     }),
     renderAmbientAndBackFx(compositor: DualBufferCompositor): void {
+      const ox = compositor.viewOriginOffsetX;
       ambientPool.forEachActive((mote) => {
         const p = mote.maxLifeMs > 0 ? mote.ageMs / mote.maxLifeMs : 1;
         const env = p < 0.2 ? p / 0.2 : p > 0.8 ? (1 - p) / 0.2 : 1;
         const alpha = mote.alpha * Math.max(0, env);
         const abgr = hexToAbgr(mote.colorHex);
-        const sx = snapPx(mote.x);
+        const sx = snapPx(mote.x + ox);
         const sy = snapPx(mote.y);
         for (let dy = 0; dy < mote.sizePx; dy += 1) {
           for (let dx = 0; dx < mote.sizePx; dx += 1) compositor.ditherPixel(sx + dx, sy + dy, abgr, alpha);
         }
         if (mote.lightColorHex && mote.lightRadiusPx > 0 && mote.lightIntensity > 0) {
-          compositor.drawQuantizedGlow(mote.x, mote.y, mote.lightRadiusPx, mote.lightColorHex, mote.lightIntensity * env, 2);
+          compositor.drawQuantizedGlow(mote.x + ox, mote.y, mote.lightRadiusPx, mote.lightColorHex, mote.lightIntensity * env, 2);
         }
       });
-      combatFxPool.forEachActive((fx) => { if (fx.layer === 'back') drawCombatFxSlot(compositor, fx); });
+      combatFxPool.forEachActive((fx) => { if (fx.layer === 'back') drawCombatFxSlot(compositor, fx, ox); });
     },
     renderFrontFxAndFloaters(compositor: DualBufferCompositor): void {
-      combatFxPool.forEachActive((fx) => { if (fx.layer === 'front') drawCombatFxSlot(compositor, fx); });
+      const ox = compositor.viewOriginOffsetX;
+      combatFxPool.forEachActive((fx) => { if (fx.layer === 'front') drawCombatFxSlot(compositor, fx, ox); });
       floaterPool.forEachActive((floater) => {
-        compositor.drawPixelText(floater.text, floater.x, floater.y, floater.colorHex, {
-          align: 'center', outlineHex: floater.outlineHex, scale: floater.scale,
+        compositor.drawPixelText(floater.text, floater.x + ox, floater.y, floater.colorHex, {
+          align: 'center',
+          outlineHex: floater.outlineHex,
+          dropShadowHex: floater.dropShadowHex ?? undefined,
+          topHighlightHex: floater.topHighlightHex ?? undefined,
+          variant: floater.variant,
+          scale: floater.scale,
         });
       });
     },

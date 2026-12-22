@@ -614,7 +614,13 @@ export function dispatch(state: BattleState, cmd: CombatCommand): DispatchResult
 
     case 'COMPLETE_DEATH_COLLAPSE': {
       if (state.phase !== 'DEATH_COLLAPSE') return { nextState: state, events };
-      const targetPhase: BattlePhase = state.outcome === 'DEFEAT' || cmd.directVictoryOutro === true ? 'OUTRO' : 'REWARD_MODAL';
+      const targetPhase: BattlePhase = state.outcome === 'DEFEAT' ? 'OUTRO' : 'VICTORY_FLOURISH';
+      return { nextState: { ...state, phase: transitionPhase(state.phase, targetPhase, events) }, events };
+    }
+
+    case 'COMPLETE_VICTORY_FLOURISH': {
+      if (state.phase !== 'VICTORY_FLOURISH') return { nextState: state, events };
+      const targetPhase: BattlePhase = cmd.directVictoryOutro === true ? 'OUTRO' : 'REWARD_MODAL';
       return { nextState: { ...state, phase: transitionPhase(state.phase, targetPhase, events) }, events };
     }
 

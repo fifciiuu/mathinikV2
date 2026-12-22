@@ -16,8 +16,10 @@ stateDiagram-v2
   VERDICT_HOLD --> ACTION_CINEMATIC : verdict_hold_done
   ACTION_CINEMATIC --> TURN_STEP : both_alive
   ACTION_CINEMATIC --> DEATH_COLLAPSE : lethal_impact
-  DEATH_COLLAPSE --> REWARD_MODAL : wave_cleared
-  DEATH_COLLAPSE --> OUTRO : hero_fallen_or_escaped
+  DEATH_COLLAPSE --> VICTORY_FLOURISH : enemy_defeated
+  DEATH_COLLAPSE --> OUTRO : hero_fallen
+  VICTORY_FLOURISH --> REWARD_MODAL : wave_cleared
+  VICTORY_FLOURISH --> OUTRO : victory_outro
   REWARD_MODAL --> CORRIDOR : next_wave_corridor
   REWARD_MODAL --> STAIRS : stage_stairs_transition
   REWARD_MODAL --> OUTRO : escape_chosen

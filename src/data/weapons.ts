@@ -13,6 +13,7 @@ export interface WeaponDefinition {
   readonly category: WeaponCategory;
   readonly handedness: WeaponHandedness;
   readonly reachPx: number;
+  readonly grazeTipOffsetPx: number;
   readonly hasCritOutline2px: boolean;
   readonly normalScript: ActionScript;
   readonly critScript: ActionScript;
@@ -23,15 +24,15 @@ export interface WeaponDefinition {
 
 const SWORD_NORMAL: ActionScript = {
   id: 'sword_normal',
-  windupMs: 110,
-  dashMs: 130,
-  activeMs: 120,
-  recoveryMs: 140,
+  windupMs: 260,
+  dashMs: 220,
+  activeMs: 300,
+  recoveryMs: 560,
   isContinuousRanged: false,
   hits: [
     {
-      t: 40,
-      freezeMs: 45,
+      t: 110,
+      freezeMs: 100,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 1.0,
@@ -43,15 +44,15 @@ const SWORD_NORMAL: ActionScript = {
 
 const SWORD_CRIT: ActionScript = {
   id: 'sword_crit',
-  windupMs: 120,
-  dashMs: 140,
-  activeMs: 360,
-  recoveryMs: 170,
+  windupMs: 240,
+  dashMs: 220,
+  activeMs: 1160,
+  recoveryMs: 600,
   isContinuousRanged: false,
   hits: [
     {
-      t: 40,
-      freezeMs: 35,
+      t: 110,
+      freezeMs: 90,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 0.25,
@@ -59,8 +60,8 @@ const SWORD_CRIT: ActionScript = {
       sfxId: 'sword_slash',
     },
     {
-      t: 150,
-      freezeMs: 45,
+      t: 380,
+      freezeMs: 90,
       shakePx: 3,
       impactFlash: false,
       dmgWeight: 0.3,
@@ -68,8 +69,8 @@ const SWORD_CRIT: ActionScript = {
       sfxId: 'sword_slash',
     },
     {
-      t: 310,
-      freezeMs: 115,
+      t: 880,
+      freezeMs: 220,
       shakePx: 5,
       impactFlash: true,
       dmgWeight: 0.45,
@@ -81,14 +82,14 @@ const SWORD_CRIT: ActionScript = {
 
 const SWORD_GRAZE: ActionScript = {
   id: 'sword_graze',
-  windupMs: 110,
-  dashMs: 110,
-  activeMs: 100,
-  recoveryMs: 130,
+  windupMs: 210,
+  dashMs: 180,
+  activeMs: 240,
+  recoveryMs: 520,
   isContinuousRanged: false,
   hits: [
     {
-      t: 45,
+      t: 100,
       freezeMs: 0,
       shakePx: 1,
       impactFlash: false,
@@ -101,26 +102,26 @@ const SWORD_GRAZE: ActionScript = {
 
 const SWORD_WHIFF: ActionScript = {
   id: 'sword_whiff',
-  windupMs: 100,
-  dashMs: 90,
-  activeMs: 110,
-  recoveryMs: 140,
+  windupMs: 200,
+  dashMs: 160,
+  activeMs: 260,
+  recoveryMs: 520,
   isContinuousRanged: false,
   hits: [],
 };
 
 const AXE_2H_NORMAL: ActionScript = {
   id: 'axe_2h_normal',
-  windupMs: 150,
-  dashMs: 140,
-  activeMs: 130,
-  recoveryMs: 170,
+  windupMs: 360,
+  dashMs: 240,
+  activeMs: 340,
+  recoveryMs: 620,
   isContinuousRanged: false,
   hits: [
     {
-      t: 55,
-      freezeMs: 45,
-      shakePx: 2,
+      t: 130,
+      freezeMs: 100,
+      shakePx: 3,
       impactFlash: false,
       dmgWeight: 1.0,
       vfxId: 'axe_chop',
@@ -131,15 +132,15 @@ const AXE_2H_NORMAL: ActionScript = {
 
 const AXE_2H_CRIT: ActionScript = {
   id: 'axe_2h_crit',
-  windupMs: 160,
-  dashMs: 145,
-  activeMs: 340,
-  recoveryMs: 190,
+  windupMs: 340,
+  dashMs: 250,
+  activeMs: 1040,
+  recoveryMs: 680,
   isContinuousRanged: false,
   hits: [
     {
-      t: 55,
-      freezeMs: 35,
+      t: 140,
+      freezeMs: 90,
       shakePx: 3,
       impactFlash: false,
       dmgWeight: 0.35,
@@ -147,8 +148,8 @@ const AXE_2H_CRIT: ActionScript = {
       sfxId: 'axe_chop',
     },
     {
-      t: 270,
-      freezeMs: 115,
+      t: 690,
+      freezeMs: 220,
       shakePx: 5,
       impactFlash: true,
       dmgWeight: 0.65,
@@ -160,14 +161,14 @@ const AXE_2H_CRIT: ActionScript = {
 
 const AXE_2H_GRAZE: ActionScript = {
   id: 'axe_2h_graze',
-  windupMs: 140,
-  dashMs: 115,
-  activeMs: 100,
-  recoveryMs: 150,
+  windupMs: 280,
+  dashMs: 190,
+  activeMs: 260,
+  recoveryMs: 560,
   isContinuousRanged: false,
   hits: [
     {
-      t: 50,
+      t: 110,
       freezeMs: 0,
       shakePx: 1,
       impactFlash: false,
@@ -180,26 +181,26 @@ const AXE_2H_GRAZE: ActionScript = {
 
 const AXE_2H_WHIFF: ActionScript = {
   id: 'axe_2h_whiff',
-  windupMs: 135,
-  dashMs: 95,
-  activeMs: 110,
-  recoveryMs: 160,
+  windupMs: 260,
+  dashMs: 170,
+  activeMs: 270,
+  recoveryMs: 560,
   isContinuousRanged: false,
   hits: [],
 };
 
 const GREATSWORD_NORMAL: ActionScript = {
   id: 'greatsword_normal',
-  windupMs: 170,
-  dashMs: 150,
-  activeMs: 140,
-  recoveryMs: 185,
+  windupMs: 420,
+  dashMs: 280,
+  activeMs: 380,
+  recoveryMs: 660,
   isContinuousRanged: false,
   hits: [
     {
-      t: 60,
-      freezeMs: 45,
-      shakePx: 2,
+      t: 140,
+      freezeMs: 100,
+      shakePx: 3,
       impactFlash: false,
       dmgWeight: 1.0,
       vfxId: 'greatsword_sweep',
@@ -210,18 +211,27 @@ const GREATSWORD_NORMAL: ActionScript = {
 
 const GREATSWORD_CRIT: ActionScript = {
   id: 'greatsword_crit',
-  windupMs: 220,
-  dashMs: 150,
-  activeMs: 180,
-  recoveryMs: 210,
+  windupMs: 380,
+  dashMs: 270,
+  activeMs: 1140,
+  recoveryMs: 740,
   isContinuousRanged: false,
   hits: [
     {
-      t: 90,
+      t: 150,
       freezeMs: 90,
-      shakePx: 5,
+      shakePx: 4,
+      impactFlash: false,
+      dmgWeight: 0.3,
+      vfxId: 'greatsword_sweep',
+      sfxId: 'greatsword_sweep',
+    },
+    {
+      t: 730,
+      freezeMs: 220,
+      shakePx: 6,
       impactFlash: true,
-      dmgWeight: 1.0,
+      dmgWeight: 0.7,
       vfxId: 'greatsword_overhead',
       sfxId: 'greatsword_slam',
     },
@@ -230,14 +240,14 @@ const GREATSWORD_CRIT: ActionScript = {
 
 const GREATSWORD_GRAZE: ActionScript = {
   id: 'greatsword_graze',
-  windupMs: 160,
-  dashMs: 120,
-  activeMs: 110,
-  recoveryMs: 165,
+  windupMs: 320,
+  dashMs: 210,
+  activeMs: 280,
+  recoveryMs: 580,
   isContinuousRanged: false,
   hits: [
     {
-      t: 55,
+      t: 120,
       freezeMs: 0,
       shakePx: 1,
       impactFlash: false,
@@ -250,25 +260,25 @@ const GREATSWORD_GRAZE: ActionScript = {
 
 const GREATSWORD_WHIFF: ActionScript = {
   id: 'greatsword_whiff',
-  windupMs: 150,
-  dashMs: 100,
-  activeMs: 120,
-  recoveryMs: 175,
+  windupMs: 300,
+  dashMs: 180,
+  activeMs: 290,
+  recoveryMs: 580,
   isContinuousRanged: false,
   hits: [],
 };
 
 const SPEAR_NORMAL: ActionScript = {
   id: 'spear_normal',
-  windupMs: 115,
-  dashMs: 135,
-  activeMs: 120,
-  recoveryMs: 145,
+  windupMs: 260,
+  dashMs: 220,
+  activeMs: 300,
+  recoveryMs: 560,
   isContinuousRanged: false,
   hits: [
     {
-      t: 40,
-      freezeMs: 45,
+      t: 120,
+      freezeMs: 100,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 1.0,
@@ -280,15 +290,15 @@ const SPEAR_NORMAL: ActionScript = {
 
 const SPEAR_CRIT: ActionScript = {
   id: 'spear_crit',
-  windupMs: 125,
-  dashMs: 140,
-  activeMs: 360,
-  recoveryMs: 165,
+  windupMs: 240,
+  dashMs: 220,
+  activeMs: 1080,
+  recoveryMs: 600,
   isContinuousRanged: false,
   hits: [
     {
-      t: 40,
-      freezeMs: 35,
+      t: 120,
+      freezeMs: 90,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 0.25,
@@ -296,8 +306,8 @@ const SPEAR_CRIT: ActionScript = {
       sfxId: 'spear_thrust',
     },
     {
-      t: 140,
-      freezeMs: 45,
+      t: 280,
+      freezeMs: 90,
       shakePx: 3,
       impactFlash: false,
       dmgWeight: 0.3,
@@ -305,8 +315,8 @@ const SPEAR_CRIT: ActionScript = {
       sfxId: 'spear_thrust',
     },
     {
-      t: 310,
-      freezeMs: 115,
+      t: 760,
+      freezeMs: 220,
       shakePx: 5,
       impactFlash: true,
       dmgWeight: 0.45,
@@ -318,14 +328,14 @@ const SPEAR_CRIT: ActionScript = {
 
 const SPEAR_GRAZE: ActionScript = {
   id: 'spear_graze',
-  windupMs: 110,
-  dashMs: 115,
-  activeMs: 100,
-  recoveryMs: 135,
+  windupMs: 220,
+  dashMs: 185,
+  activeMs: 250,
+  recoveryMs: 520,
   isContinuousRanged: false,
   hits: [
     {
-      t: 45,
+      t: 110,
       freezeMs: 0,
       shakePx: 1,
       impactFlash: false,
@@ -338,25 +348,25 @@ const SPEAR_GRAZE: ActionScript = {
 
 const SPEAR_WHIFF: ActionScript = {
   id: 'spear_whiff',
-  windupMs: 105,
-  dashMs: 95,
-  activeMs: 105,
-  recoveryMs: 140,
+  windupMs: 200,
+  dashMs: 165,
+  activeMs: 260,
+  recoveryMs: 520,
   isContinuousRanged: false,
   hits: [],
 };
 
 const GAUNTLETS_NORMAL: ActionScript = {
   id: 'gauntlets_normal',
-  windupMs: 95,
-  dashMs: 125,
-  activeMs: 110,
-  recoveryMs: 130,
+  windupMs: 240,
+  dashMs: 200,
+  activeMs: 280,
+  recoveryMs: 580,
   isContinuousRanged: false,
   hits: [
     {
-      t: 35,
-      freezeMs: 45,
+      t: 100,
+      freezeMs: 100,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 1.0,
@@ -368,15 +378,15 @@ const GAUNTLETS_NORMAL: ActionScript = {
 
 const GAUNTLETS_CRIT: ActionScript = {
   id: 'gauntlets_crit',
-  windupMs: 105,
-  dashMs: 130,
-  activeMs: 430,
-  recoveryMs: 165,
+  windupMs: 220,
+  dashMs: 200,
+  activeMs: 1320,
+  recoveryMs: 640,
   isContinuousRanged: false,
   hits: [
     {
-      t: 35,
-      freezeMs: 35,
+      t: 100,
+      freezeMs: 90,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 0.18,
@@ -384,8 +394,8 @@ const GAUNTLETS_CRIT: ActionScript = {
       sfxId: 'gauntlet_punch',
     },
     {
-      t: 115,
-      freezeMs: 35,
+      t: 300,
+      freezeMs: 90,
       shakePx: 2,
       impactFlash: false,
       dmgWeight: 0.18,
@@ -393,21 +403,21 @@ const GAUNTLETS_CRIT: ActionScript = {
       sfxId: 'gauntlet_punch',
     },
     {
-      t: 215,
-      freezeMs: 55,
-      shakePx: 4,
+      t: 520,
+      freezeMs: 90,
+      shakePx: 3,
       impactFlash: false,
       dmgWeight: 0.24,
-      vfxId: 'gauntlet_uppercut',
-      sfxId: 'gauntlet_heavy',
+      vfxId: 'gauntlet_punch',
+      sfxId: 'gauntlet_punch',
     },
     {
-      t: 385,
-      freezeMs: 115,
+      t: 1010,
+      freezeMs: 220,
       shakePx: 5,
       impactFlash: true,
       dmgWeight: 0.4,
-      vfxId: 'gauntlet_palm',
+      vfxId: 'gauntlet_uppercut',
       sfxId: 'impact_crit',
     },
   ],
@@ -415,14 +425,14 @@ const GAUNTLETS_CRIT: ActionScript = {
 
 const GAUNTLETS_GRAZE: ActionScript = {
   id: 'gauntlets_graze',
-  windupMs: 90,
-  dashMs: 105,
-  activeMs: 95,
-  recoveryMs: 125,
+  windupMs: 200,
+  dashMs: 170,
+  activeMs: 240,
+  recoveryMs: 540,
   isContinuousRanged: false,
   hits: [
     {
-      t: 40,
+      t: 95,
       freezeMs: 0,
       shakePx: 1,
       impactFlash: false,
@@ -435,10 +445,10 @@ const GAUNTLETS_GRAZE: ActionScript = {
 
 const GAUNTLETS_WHIFF: ActionScript = {
   id: 'gauntlets_whiff',
-  windupMs: 90,
-  dashMs: 85,
-  activeMs: 95,
-  recoveryMs: 130,
+  windupMs: 190,
+  dashMs: 150,
+  activeMs: 240,
+  recoveryMs: 540,
   isContinuousRanged: false,
   hits: [],
 };
@@ -880,16 +890,16 @@ const ORB_WHIFF: ActionScript = {
 
 const SHARED_BACKLASH: ActionScript = {
   id: 'shared_weapon_backlash',
-  windupMs: 90,
+  windupMs: 160,
   dashMs: 0,
-  activeMs: 120,
-  recoveryMs: 140,
+  activeMs: 260,
+  recoveryMs: 360,
   isContinuousRanged: false,
   hits: [
     {
-      t: 55,
-      freezeMs: 45,
-      shakePx: 3,
+      t: 90,
+      freezeMs: 100,
+      shakePx: 4,
       impactFlash: false,
       dmgWeight: 1.0,
       vfxId: 'backlash_recoil',
@@ -905,6 +915,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'MELEE',
     handedness: 'ONE_HAND',
     reachPx: 34,
+    grazeTipOffsetPx: 33,
     hasCritOutline2px: false,
     normalScript: SWORD_NORMAL,
     critScript: SWORD_CRIT,
@@ -918,6 +929,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'MELEE',
     handedness: 'TWO_HAND',
     reachPx: 38,
+    grazeTipOffsetPx: 37,
     hasCritOutline2px: false,
     normalScript: AXE_2H_NORMAL,
     critScript: AXE_2H_CRIT,
@@ -931,6 +943,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'MELEE',
     handedness: 'TWO_HAND',
     reachPx: 44,
+    grazeTipOffsetPx: 53,
     hasCritOutline2px: false,
     normalScript: GREATSWORD_NORMAL,
     critScript: GREATSWORD_CRIT,
@@ -944,6 +957,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'MELEE',
     handedness: 'TWO_HAND',
     reachPx: 48,
+    grazeTipOffsetPx: 62,
     hasCritOutline2px: false,
     normalScript: SPEAR_NORMAL,
     critScript: SPEAR_CRIT,
@@ -957,6 +971,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'MELEE',
     handedness: 'PAIRED',
     reachPx: 26,
+    grazeTipOffsetPx: 17,
     hasCritOutline2px: false,
     normalScript: GAUNTLETS_NORMAL,
     critScript: GAUNTLETS_CRIT,
@@ -970,6 +985,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'RANGED',
     handedness: 'ONE_HAND',
     reachPx: 180,
+    grazeTipOffsetPx: 0,
     hasCritOutline2px: false,
     normalScript: WAND_NORMAL,
     critScript: WAND_CRIT,
@@ -983,6 +999,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'RANGED',
     handedness: 'FLOATING',
     reachPx: 180,
+    grazeTipOffsetPx: 0,
     hasCritOutline2px: false,
     normalScript: TOME_NORMAL,
     critScript: TOME_CRIT,
@@ -996,6 +1013,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'RANGED',
     handedness: 'TWO_HAND',
     reachPx: 200,
+    grazeTipOffsetPx: 0,
     hasCritOutline2px: true,
     normalScript: BOW_NORMAL,
     critScript: BOW_CRIT,
@@ -1009,6 +1027,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'RANGED',
     handedness: 'PAIRED',
     reachPx: 170,
+    grazeTipOffsetPx: 0,
     hasCritOutline2px: true,
     normalScript: DAGGERS_NORMAL,
     critScript: DAGGERS_CRIT,
@@ -1022,6 +1041,7 @@ export const WEAPONS: readonly WeaponDefinition[] = [
     category: 'RANGED',
     handedness: 'FLOATING',
     reachPx: 190,
+    grazeTipOffsetPx: 0,
     hasCritOutline2px: false,
     normalScript: ORB_NORMAL,
     critScript: ORB_CRIT,
